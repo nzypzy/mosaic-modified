@@ -1,7 +1,7 @@
 // Runs the locally installed Claude Code CLI in headless mode (`claude -p`) for Ask Echo and
 // for Mosaic's one-shot AI features. It uses the Claude Code login on this PC (subscription),
 // never an API key: ANTHROPIC_* credentials are stripped from the child environment.
-const { spawn, execFileSync } = require("node:child_process");
+const { spawn, execFile, execFileSync } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -45,6 +45,7 @@ class ClaudeCliServer {
     this.scratchDirectory = options.scratchDirectory || path.join(os.tmpdir(), "mosaic-claude");
     this.findExecutable = options.findExecutable || findClaudeExecutable;
     this.spawnProcess = options.spawnProcess || spawn;
+    this.execFileProcess = options.execFileProcess || execFile;
     this.threadId = null;
     this.threadStarted = false;
     this.currentCwd = null;
@@ -54,7 +55,7 @@ class ClaudeCliServer {
 
   executable() {
     const executable = this.findExecutable();
-    if (!executable) throw new Error("Claude Code was not found. Install Claude Code, sign in by running `claude` once in a terminal, then restart Mosaic.");
+    if (!executable) throw new Error("Claude Code was not found. Open Settings → Claude to install it and sign in.");
     return executable;
   }
 
@@ -78,6 +79,19 @@ class ClaudeCliServer {
         planType: typeof status.subscriptionType === "string" ? status.subscriptionType : null,
       },
     };
+  }
+
+  /** Settings → Claude → Disconnect: signs Claude Code out on this PC so another account can sign in. */
+  async signOut() {
+    if (this.turn || this.oneShots.size) throw new Error("Wait for the current Claude request to finish, then disconnect.");
+    const executable = this.executable();
+    await new Promise((resolve, reject) => {
+      this.execFileProcess(executable, ["auth", "logout"], { encoding: "utf8", timeout: STATUS_TIMEOUT_MS, windowsHide: true, env: claudeEnvironment() }, (error) => {
+        if (error) reject(new Error(`Claude Code could not sign out. ${error.message || ""}`.trim()));
+        else resolve();
+      });
+    });
+    return { account: null };
   }
 
   async listModels() {
@@ -361,4 +375,45 @@ function findClaudeExecutable() {
   return candidates.find((candidate) => path.isAbsolute(candidate) && fs.existsSync(candidate)) || null;
 }
 
-module.exports = { ClaudeCliServer, findClaudeExecutable, CLAUDE_MODELS, CHAT_ALLOWED_RULES };
+// Settings → Claude: opens a visible PowerShell window so the user can watch the official installer or
+// the Claude Code sign-in (which continues in their browser). Mosaic never sees the login itself.
+const INSTALL_COMMAND = "irm https://claude.ai/install.ps1 | iex";
+
+function powerShellQuote(value) {
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+function terminalScript(action, executable) {
+  if (action === "install") {
+    return [
+      "Write-Host 'Installing Claude Code with the official installer from claude.ai...' -ForegroundColor Cyan",
+      INSTALL_COMMAND,
+      "Write-Host ''",
+      "Write-Host 'Finished. Close this window, go back to Mosaic and click Sign in with Claude.' -ForegroundColor Green",
+    ].join("; ");
+  }
+  if (action === "sign-in") {
+    if (!executable) throw new Error("Claude Code was not found. Install it first.");
+    return [
+      "Write-Host 'Your browser will open. Sign in with your Claude account and click Authorize.' -ForegroundColor Cyan",
+      `& ${powerShellQuote(executable)} auth login --claudeai`,
+      "Write-Host ''",
+      "Write-Host 'Finished. Close this window and go back to Mosaic.' -ForegroundColor Green",
+    ].join("; ");
+  }
+  throw new Error("Unknown Claude Code action.");
+}
+
+function openClaudeTerminal(action, { spawnProcess = spawn, findExecutable = findClaudeExecutable } = {}) {
+  const script = terminalScript(action, action === "sign-in" ? findExecutable() : null);
+  const child = spawnProcess("powershell.exe", ["-NoLogo", "-NoProfile", "-NoExit", "-Command", script], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: false,
+    env: claudeEnvironment(),
+  });
+  child.unref?.();
+  return true;
+}
+
+module.exports = { ClaudeCliServer, findClaudeExecutable, openClaudeTerminal, terminalScript, CLAUDE_MODELS, CHAT_ALLOWED_RULES };

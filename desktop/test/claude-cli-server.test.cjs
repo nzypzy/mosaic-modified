@@ -133,3 +133,32 @@ test("rejects models other than the Claude aliases", async () => {
   const server = makeServer([], []);
   await assert.rejects(server.runOnce("Hi", "gpt-6"), /Choose Claude Sonnet, Opus or Haiku/);
 });
+
+test("Claude Code terminal: install runs the official installer in a visible window", () => {
+  const { openClaudeTerminal, terminalScript } = require("../src/claude-cli-server.cjs");
+  const calls = [];
+  const spawnProcess = (command, args, options) => { calls.push({ command, args, options }); return { unref() {} }; };
+  assert.equal(openClaudeTerminal("install", { spawnProcess, findExecutable: () => null }), true);
+  assert.equal(calls[0].command, "powershell.exe");
+  assert.equal(calls[0].options.windowsHide, false);
+  assert.equal(calls[0].options.detached, true);
+  assert.match(calls[0].args.at(-1), /irm https:\/\/claude\.ai\/install\.ps1 \| iex/);
+  assert.ok(!Object.keys(calls[0].options.env).some((name) => /^ANTHROPIC_/i.test(name)));
+  assert.ok(terminalScript("sign-in", "C:/Tools/O'Neil/claude.exe").includes("& 'C:/Tools/O''Neil/claude.exe' auth login --claudeai"));
+  assert.throws(() => terminalScript("sign-in", null), /not found/);
+  assert.throws(() => terminalScript("logout", "claude.exe"), /Unknown/);
+});
+
+test("Claude Code sign-out runs `claude auth logout` and waits for running requests", async () => {
+  const calls = [];
+  const server = new ClaudeCliServer(() => {}, () => null, {
+    findExecutable: () => "C:/Tools/claude.exe",
+    execFileProcess: (file, args, options, callback) => { calls.push({ file, args, options }); callback(null, "", ""); },
+  });
+  assert.deepEqual(await server.signOut(), { account: null });
+  assert.equal(calls[0].file, "C:/Tools/claude.exe");
+  assert.deepEqual(calls[0].args, ["auth", "logout"]);
+  assert.ok(!Object.keys(calls[0].options.env).some((name) => /^ANTHROPIC_/i.test(name)));
+  server.oneShots.add({});
+  await assert.rejects(() => server.signOut(), /Wait for the current Claude request/);
+});

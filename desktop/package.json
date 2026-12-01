@@ -1,6 +1,6 @@
 {
   "name": "mosaic-desktop",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Standalone Mosaic desktop application for Windows",
   "author": "nzypzy",
   "private": true,

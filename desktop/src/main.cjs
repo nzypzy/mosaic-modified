@@ -5,7 +5,7 @@ const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const { createHash } = require("node:crypto");
 const { startLocalAppServer } = require("./local-app-server.cjs");
-const { ClaudeCliServer } = require("./claude-cli-server.cjs");
+const { ClaudeCliServer, findClaudeExecutable, openClaudeTerminal } = require("./claude-cli-server.cjs");
 const { syncWorkspace } = require("./workspace-sync.cjs");
 const { ClickUpSync, clickUpRequest, parseListId } = require("./clickup-sync.cjs");
 
@@ -1048,6 +1048,7 @@ function registerCodexBridge() {
       const account = accountResponse.account;
       return {
         available: true,
+        installed: true,
         connected: Boolean(account),
         email: account?.email || null,
         accountType: account?.type || null,
@@ -1055,8 +1056,21 @@ function registerCodexBridge() {
         workspaceDirectory: chatWorkspace(),
       };
     } catch (error) {
-      return { available: false, connected: false, email: null, workspaceDirectory: chatWorkspace(), error: error instanceof Error ? error.message : String(error) };
+      return { available: false, installed: Boolean(findClaudeExecutable()), connected: false, email: null, workspaceDirectory: chatWorkspace(), error: error instanceof Error ? error.message : String(error) };
     }
+  });
+
+  // Settings → Claude: "Install Claude Code" / "Sign in with Claude" open a visible PowerShell window.
+  ipcMain.handle("mosaic:claude-open-terminal", async (event, action) => {
+    if (!isTrustedSender(event)) throw new Error("Claude is only available inside Mosaic.");
+    if (action !== "install" && action !== "sign-in") throw new Error("Unknown Claude Code action.");
+    return openClaudeTerminal(action);
+  });
+
+  ipcMain.handle("mosaic:claude-sign-out", async (event) => {
+    if (!isTrustedSender(event)) throw new Error("Claude is only available inside Mosaic.");
+    await getCodexServer().signOut();
+    return true;
   });
 
   ipcMain.handle("mosaic:codex-list-models", async (event) => {

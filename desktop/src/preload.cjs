@@ -46,6 +46,8 @@ contextBridge.exposeInMainWorld("mosaicDesktop", Object.freeze({
   sendCodexMessage: (prompt, model) => ipcRenderer.invoke("mosaic:codex-send", prompt, model),
   interruptCodexTurn: () => ipcRenderer.invoke("mosaic:codex-interrupt"),
   respondToCodexApproval: (id, accepted) => ipcRenderer.invoke("mosaic:codex-approval", id, accepted),
+  openClaudeTerminal: (action) => ipcRenderer.invoke("mosaic:claude-open-terminal", action),
+  signOutClaude: () => ipcRenderer.invoke("mosaic:claude-sign-out"),
   runClaudeStructured: (prompt, model) => ipcRenderer.invoke("mosaic:claude-structured", prompt, model),
   setNativeTheme: (preference) => ipcRenderer.invoke("mosaic:set-native-theme", preference),
   listLocalThemes: () => ipcRenderer.invoke("mosaic:list-local-themes"),

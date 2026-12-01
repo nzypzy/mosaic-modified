@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ExternalLink, FolderOpen, RefreshCw, Save } from "lucide-react";
 import { ClickUpSettings } from "@/features/clickup/components/ClickUpSettings";
 import { AppearanceSettings } from "@/features/settings/components/AppearanceSettings";
+import { ClaudeConnectionSettings } from "@/features/settings/components/ClaudeConnectionSettings";
 
 type WorkspaceSettings = {
   directory: string;
@@ -83,6 +84,8 @@ export function SettingsPage() {
     <div className="space-y-6">
       <AppearanceSettings />
 
+      <ClaudeConnectionSettings />
+
       <section className="border border-vscode-border bg-vscode-panel p-5">
         <h2 className="text-sm font-semibold">Local files</h2>
         <p className="mt-1 break-all text-xs text-vscode-muted">{settings?.directory || "Loading workspace path…"}</p>
@@ -134,7 +137,7 @@ export function SettingsPage() {
 
       <section className="border border-vscode-border bg-vscode-panel p-5">
         <h2 className="text-sm font-semibold">AI providers</h2>
-        <p className="mt-1 text-xs text-vscode-muted">Keys are encrypted by Windows and sent only to their named app provider. Ask Echo and the AI features use Claude Code with your Claude sign-in on this PC.</p>
+        <p className="mt-1 text-xs text-vscode-muted">Keys are encrypted by Windows and sent only to their named app provider. Ask Echo and the AI features use your Claude sign-in instead (see Claude above).</p>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           {providers.map((provider) => <label key={provider.id} className="text-xs text-vscode-muted">{provider.label} {settings?.apiKeys?.[provider.id] ? <span className="text-green-400">· configured</span> : <span>· not configured</span>}<input type="password" value={apiKeys[provider.id] || ""} onChange={(event) => setApiKeys((current) => ({ ...current, [provider.id]: event.target.value }))} placeholder="Enter a new key" autoComplete="new-password" className="mt-1 w-full border border-vscode-border bg-vscode-input px-3 py-2 text-sm text-vscode-text outline-none focus:border-vscode-accent" /></label>)}
         </div>
@@ -143,8 +146,8 @@ export function SettingsPage() {
       </section>
 
       <section className="border border-vscode-border bg-vscode-panel p-5">
-        <h2 className="text-sm font-semibold">Claude Code</h2>
-        <p className="mt-1 text-xs text-vscode-muted">{codex?.connected ? `Connected${codex.email ? ` as ${codex.email}` : ""}.` : codex?.available ? "Claude Code is installed but not signed in. Run `claude` in a terminal to sign in." : codex?.error || "Checking Claude Code…"}</p>
+        <h2 className="text-sm font-semibold">Ask Echo workspace</h2>
+        <p className="mt-1 text-xs text-vscode-muted">The folder Ask Echo can read. It can only write to the Outputs folder inside it.</p>
         <p className="mt-2 break-all text-xs text-vscode-muted">{codex?.workspaceDirectory || "Using the Mosaic Data folder."}</p>
         <button type="button" onClick={() => void run("codex", async () => { const result = await bridge()?.chooseCodexWorkspace(); if (result) setCodex(await bridge()?.getCodexStatus() || null); })} className="mt-3 inline-flex items-center gap-2 border border-vscode-border px-3 py-2 text-xs hover:bg-vscode-hover"><FolderOpen size={14} /> Choose Echo workspace</button>
       </section>
