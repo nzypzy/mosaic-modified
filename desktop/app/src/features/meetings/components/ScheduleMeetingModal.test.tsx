@@ -13,6 +13,8 @@ describe("ScheduleMeetingModal", () => {
     render(<ScheduleMeetingModal onClose={vi.fn()} onScheduled={onScheduled} />);
     fireEvent.change(screen.getByLabelText(/Meeting title/), { target: { value: "Network upgrade review" } });
     fireEvent.change(screen.getByLabelText("Location"), { target: { value: "Board Room" } });
+    fireEvent.change(screen.getByLabelText(/Team attendees/), { target: { value: "Alex, Bea, alex" } });
+    fireEvent.change(screen.getByLabelText(/External attendees/), { target: { value: "Sam (Acme)" } });
     fireEvent.click(screen.getByRole("button", { name: "Schedule meeting" }));
     await waitFor(() => expect(onScheduled).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls[0];
@@ -22,6 +24,8 @@ describe("ScheduleMeetingModal", () => {
     expect(meeting.title).toBe("Network upgrade review");
     expect(meeting.location).toBe("Board Room");
     expect(meeting.summary).toBe("");
+    expect(meeting.attendees_prime).toEqual(["Alex", "Bea"]);
+    expect(meeting.attendees_external).toEqual(["Sam (Acme)"]);
   });
 
   it("refuses an end time before the start time and does not save", () => {

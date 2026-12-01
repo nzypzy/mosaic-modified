@@ -51,6 +51,8 @@ contextBridge.exposeInMainWorld("mosaicDesktop", Object.freeze({
   runClaudeStructured: (prompt, model) => ipcRenderer.invoke("mosaic:claude-structured", prompt, model),
   setNativeTheme: (preference) => ipcRenderer.invoke("mosaic:set-native-theme", preference),
   listLocalThemes: () => ipcRenderer.invoke("mosaic:list-local-themes"),
+  importLocalTheme: () => ipcRenderer.invoke("mosaic:import-local-theme"),
+  exportLocalTheme: (input) => ipcRenderer.invoke("mosaic:export-local-theme", input),
   openLocalThemesFolder: () => ipcRenderer.invoke("mosaic:open-local-themes-folder"),
   getClickUpStatus: () => ipcRenderer.invoke("mosaic:clickup-status"),
   getClickUpSnapshot: () => ipcRenderer.invoke("mosaic:clickup-snapshot"),

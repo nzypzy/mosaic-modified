@@ -102,6 +102,16 @@ const localDesktopUser: SignedInUser = {
   initials: "LU",
 };
 
+/** Adds names that are not in the list yet (case-insensitive), keeping the existing order. */
+function mergeNames(current: string[], extra?: string[]) {
+  const next = [...current];
+  for (const name of extra || []) {
+    const trimmed = name.trim();
+    if (trimmed && !next.some((existing) => existing.toLowerCase() === trimmed.toLowerCase())) next.push(trimmed);
+  }
+  return next;
+}
+
 function formatMeetingDate(value?: string) {
   if (!value) return "Automatic";
   const date = new Date(`${value}T00:00:00`);
@@ -1604,6 +1614,9 @@ export default function Home() {
                                   location: knownVenue ? picked.location : "Other / Custom...",
                                   custom_location: knownVenue ? "" : picked.location || "",
                                 });
+                                // Add the scheduled meeting's attendees (keeps any already entered).
+                                setPrimeAttendees((current) => mergeNames(current, picked.attendees_prime));
+                                setExternalAttendees((current) => mergeNames(current, picked.attendees_external));
                               }}
                               className="w-full border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:outline-none focus:border-[#C9AB4C]"
                             >

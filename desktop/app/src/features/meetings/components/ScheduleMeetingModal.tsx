@@ -10,9 +10,19 @@ export type ScheduledMeetingInput = {
   end_time: string;
   meeting_type: "Internal" | "External" | "Team";
   location: string;
-  attendees: string;
+  team_attendees: string;
+  external_attendees: string;
   notes: string;
 };
+
+/** "Alex, Bea, alex" → ["Alex", "Bea"] (trimmed, no blanks, no duplicates). */
+export function splitNames(value: string) {
+  const names: string[] = [];
+  for (const name of value.split(",").map((entry) => entry.trim()).filter(Boolean)) {
+    if (!names.some((existing) => existing.toLowerCase() === name.toLowerCase())) names.push(name);
+  }
+  return names;
+}
 
 const MEETING_TYPES: ScheduledMeetingInput["meeting_type"][] = ["Internal", "External", "Team"];
 
@@ -28,7 +38,8 @@ export function ScheduleMeetingModal({ onClose, onScheduled }: { onClose: () => 
     end_time: "10:00",
     meeting_type: "Internal",
     location: "",
-    attendees: "",
+    team_attendees: "",
+    external_attendees: "",
     notes: "",
   });
   const [saving, setSaving] = useState(false);
@@ -58,8 +69,8 @@ export function ScheduleMeetingModal({ onClose, onScheduled }: { onClose: () => 
             end_time: form.end_time,
             meeting_type: form.meeting_type,
             location: form.location.trim(),
-            attendees_prime: [],
-            attendees_external: form.attendees.split(",").map((name) => name.trim()).filter(Boolean),
+            attendees_prime: splitNames(form.team_attendees),
+            attendees_external: splitNames(form.external_attendees),
             notes: form.notes.trim(),
             status: "scheduled",
             summary: "",
@@ -115,9 +126,14 @@ export function ScheduleMeetingModal({ onClose, onScheduled }: { onClose: () => 
             <input className={field} value={form.location} onChange={(event) => set("location", event.target.value)} placeholder="Room or online" />
           </label>
         </div>
-        <label className="block text-[11px] font-semibold text-gray-600">Attendees (comma separated)
-          <input className={field} value={form.attendees} onChange={(event) => set("attendees", event.target.value)} placeholder="e.g. Alex, Bea" />
-        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-[11px] font-semibold text-gray-600">Team attendees (comma separated)
+            <input className={field} value={form.team_attendees} onChange={(event) => set("team_attendees", event.target.value)} placeholder="e.g. Alex, Bea" />
+          </label>
+          <label className="block text-[11px] font-semibold text-gray-600">External attendees (comma separated)
+            <input className={field} value={form.external_attendees} onChange={(event) => set("external_attendees", event.target.value)} placeholder="e.g. Sam (Acme)" />
+          </label>
+        </div>
         <label className="block text-[11px] font-semibold text-gray-600">Agenda or notes
           <textarea rows={3} className={field} value={form.notes} onChange={(event) => set("notes", event.target.value)} />
         </label>

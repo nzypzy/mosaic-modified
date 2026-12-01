@@ -8,6 +8,7 @@ const { startLocalAppServer } = require("./local-app-server.cjs");
 const { ClaudeCliServer, findClaudeExecutable, openClaudeTerminal } = require("./claude-cli-server.cjs");
 const { syncWorkspace } = require("./workspace-sync.cjs");
 const { ClickUpSync, clickUpRequest, parseListId } = require("./clickup-sync.cjs");
+const { MAX_THEME_BYTES, MAX_THEMES, THEME_ID, parseThemeFile, prepareImportedTheme } = require("./local-themes.cjs");
 
 const WORKSPACE_FOLDER_NAME = "Mosaic Data";
 const developmentRun = process.argv.includes("--mosaic-dev");
@@ -566,24 +567,54 @@ function registerThemeBridge() {
   // They stay in the user's profile (never in the repository).
   const themesDirectory = () => path.join(app.getPath("userData"), "themes");
   const isTrusted = (event) => Boolean(mainWindow && event.sender === mainWindow.webContents && isAppOrigin(event.senderFrame?.url || ""));
-  ipcMain.handle("mosaic:list-local-themes", (event) => {
-    if (!isTrusted(event)) return [];
+  const readLocalThemes = () => {
     const directory = themesDirectory();
     fs.mkdirSync(directory, { recursive: true });
     return fs.readdirSync(directory, { withFileTypes: true })
       .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".css"))
-      .slice(0, 20)
+      .slice(0, MAX_THEMES)
       .flatMap((entry) => {
-        const id = entry.name.slice(0, -4).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
-        if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) return [];
         const file = path.join(directory, entry.name);
-        if (fs.statSync(file).size > 200_000) return [];
-        const css = fs.readFileSync(file, "utf8");
-        const header = /\/\*\s*Mosaic theme:([^*]*)\*\//i.exec(css)?.[1] || "";
-        const name = /name\s*=\s*([^;]+)/i.exec(header)?.[1]?.trim().slice(0, 60) || id;
-        const base = /base\s*=\s*light/i.test(header) ? "light" : "dark";
-        return [{ id, name, base, css }];
+        if (fs.statSync(file).size > MAX_THEME_BYTES) return [];
+        const theme = parseThemeFile(entry.name, fs.readFileSync(file, "utf8"));
+        return theme ? [theme] : [];
       });
+  };
+  ipcMain.handle("mosaic:list-local-themes", (event) => {
+    if (!isTrusted(event)) return [];
+    return readLocalThemes();
+  });
+  // Import: copies a checked .css file into the themes folder (local only).
+  ipcMain.handle("mosaic:import-local-theme", async (event) => {
+    if (!isTrusted(event)) return null;
+    const result = await dialog.showOpenDialog(mainWindow, { title: "Import a Mosaic theme", properties: ["openFile"], filters: [{ name: "Mosaic theme", extensions: ["css"] }] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    const source = result.filePaths[0];
+    if (fs.statSync(source).size > MAX_THEME_BYTES) throw new Error("The theme file is too large (200 KB maximum).");
+    const theme = prepareImportedTheme(fs.readFileSync(source, "utf8"), path.basename(source));
+    const target = path.join(themesDirectory(), `${theme.id}.css`);
+    const existing = readLocalThemes();
+    if (fs.existsSync(target)) {
+      const answer = await dialog.showMessageBox(mainWindow, { type: "question", buttons: ["Replace", "Cancel"], defaultId: 1, cancelId: 1, title: "Theme already exists", message: `A theme named "${theme.name}" already exists. Replace it?` });
+      if (answer.response !== 0) return null;
+    } else if (existing.length >= MAX_THEMES) {
+      throw new Error(`You can keep up to ${MAX_THEMES} local themes. Remove one from the themes folder first.`);
+    }
+    fs.mkdirSync(themesDirectory(), { recursive: true });
+    fs.writeFileSync(target, theme.css, "utf8");
+    return theme;
+  });
+  // Export: saves a theme (or the template) as a .css file wherever the user chooses.
+  ipcMain.handle("mosaic:export-local-theme", async (event, input) => {
+    if (!isTrusted(event)) return false;
+    const id = typeof input?.id === "string" && THEME_ID.test(input.id) ? input.id : "my-theme";
+    const css = typeof input?.css === "string" ? input.css : "";
+    if (!css.trim() || Buffer.byteLength(css, "utf8") > MAX_THEME_BYTES) throw new Error("This theme cannot be exported.");
+    const result = await dialog.showSaveDialog(mainWindow, { title: "Export Mosaic theme", defaultPath: path.join(app.getPath("documents"), `${id}.css`), filters: [{ name: "Mosaic theme", extensions: ["css"] }] });
+    if (result.canceled || !result.filePath) return false;
+    fs.writeFileSync(result.filePath, css, "utf8");
+    shell.showItemInFolder(result.filePath);
+    return true;
   });
   ipcMain.handle("mosaic:open-local-themes-folder", async (event) => {
     if (!isTrusted(event)) return false;

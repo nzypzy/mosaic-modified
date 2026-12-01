@@ -57,6 +57,8 @@ type DesktopThemeBridge = {
   setNativeTheme?: (preference: "light" | "dark" | "system") => Promise<unknown>;
   listLocalThemes?: () => Promise<LocalTheme[]>;
   openLocalThemesFolder?: () => Promise<unknown>;
+  importLocalTheme?: () => Promise<LocalTheme | null>;
+  exportLocalTheme?: (input: { id: string; css: string }) => Promise<boolean>;
 };
 
 export function themeBridge() {

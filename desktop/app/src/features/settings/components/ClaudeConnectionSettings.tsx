@@ -23,10 +23,13 @@ function bridge() {
   return (window as Window & { mosaicDesktop?: ClaudeBridge }).mosaicDesktop;
 }
 
-export type ClaudeState = "checking" | "not-installed" | "error" | "signed-out" | "api" | "connected";
+const DESKTOP_ONLY = "desktop-only";
+
+export type ClaudeState = "desktop-only" | "checking" | "not-installed" | "error" | "signed-out" | "api" | "connected";
 
 export function claudeState(status: ClaudeStatus | null): ClaudeState {
   if (!status) return "checking";
+  if (status.error === DESKTOP_ONLY) return "desktop-only";
   if (status.connected) return status.accountType && status.accountType !== "claude.ai" ? "api" : "connected";
   if (status.available) return "signed-out";
   return status.installed ? "error" : "not-installed";
@@ -57,7 +60,9 @@ export function ClaudeConnectionSettings() {
 
   useEffect(() => {
     let active = true;
-    bridge()?.getCodexStatus().then((next) => { if (active) setStatus(next); })
+    const desktop = bridge();
+    const request = desktop ? desktop.getCodexStatus() : Promise.resolve<ClaudeStatus>({ available: false, connected: false, error: DESKTOP_ONLY });
+    request.then((next) => { if (active) setStatus(next); })
       .catch((reason) => { if (active) setError(reason instanceof Error ? reason.message : "Could not check Claude Code."); });
     return () => { active = false; };
   }, []);
@@ -115,6 +120,7 @@ export function ClaudeConnectionSettings() {
 
     <div className="mt-4 border border-vscode-border bg-vscode-editor p-4" aria-live="polite">
       {state === "checking" && <p className="text-xs text-vscode-muted">Checking Claude Code…</p>}
+      {state === "desktop-only" && <p className="text-xs text-vscode-muted">The Claude connection is available in the Mosaic desktop app.</p>}
 
       {state === "connected" && <div className="flex items-start gap-2">
         <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-green-500" />
