@@ -416,7 +416,7 @@ export function BusinessAnalysisView({ userId, meetings: initialMeetings = [], o
 
   const project = useMemo(() => state.projects.find((item) => item.id === activeId) || null, [state.projects, activeId]);
   const requestRequirementAI = <T,>(instruction: string, requirement: BARequirement, extra: Record<string, unknown> = {}) =>
-    runStructured<T>(instruction, JSON.stringify({ project: project ? { name: project.name, description: project.description } : null, requirement, ...extra }), { model: "sonnet" });
+    runStructured<T>(instruction, JSON.stringify({ project: project ? { name: project.name, description: project.description } : null, requirement, ...extra }), { model: "sonnet", feature: "IT Projects assist" });
   const detailRequirement = project?.requirements.find((item) => item.id === detailRequirementId) || null;
   const requirementPendingDelete = project?.requirements.find((item) => item.id === deleteRequirementId) || null;
   const updateProject = useCallback((updater: (current: BAProject) => BAProject) => {

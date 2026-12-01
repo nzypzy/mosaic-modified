@@ -768,7 +768,7 @@ export function MeetingsView({
       const data = await runStructured<{ topics: DiscoveredTopicItem[] }>(
         `Find material discussion points missing from the current minutes. ${activeQuery?.trim() ? `Focus the review on: ${activeQuery.trim()}.` : "Review the whole transcript."} Exclude topics already covered. Return JSON {"topics":[...]}; each item must have topic_title, discussion_point, evidence_quote, action_plan, indicative_delivery_date, person_in_charge, confidence (High, Medium, or Low). Only include source-supported decisions, actions, risks, open questions, or important context. Existing topics: ${(activeMeeting.items || []).map((item) => item.topic).join("; ") || "none"}.`,
         `<meeting_notes>\n${activeMeeting.meeting_notes || ""}\n</meeting_notes>\n\n<transcript>\n${activeMeeting.transcript}\n</transcript>`,
-        { model: "haiku" },
+        { model: "haiku", feature: "Discover topics" },
       );
       const incomingList: DiscoveredTopicItem[] = data.topics || [];
       if (activeQuery?.trim() && missedTopics.length > 0) {

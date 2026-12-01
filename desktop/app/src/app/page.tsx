@@ -27,6 +27,8 @@ import { Topbar } from "@/components/Topbar";
 import { DesktopUpdateDialog, WorkbenchStatusBar } from "@/components/WorkbenchChrome";
 import { useDesktopUpdater } from "@/hooks/useDesktopUpdater";
 import { DashboardView } from "@/features/dashboard/pages/DashboardView";
+import { UsageView } from "@/features/usage/pages/UsageView";
+import { EventReminderCenter } from "@/features/calendar/components/EventReminderCenter";
 import { FinalizeMeetingModal } from "@/features/meetings/components/FinalizeMeetingModal";
 import { DiscoverTopicsModal } from "@/features/meetings/components/DiscoverTopicsModal";
 import { EmailMeetingModal } from "@/features/meetings/components/EmailMeetingModal";
@@ -351,7 +353,7 @@ export default function Home() {
 
   // The standalone desktop app has no account or page-permission service.
   useEffect(() => {
-    const pages: NavView[] = ["dashboard", "business-analysis", "meetings", "notebook", "minutes", "clickup", "settings"];
+    const pages: NavView[] = ["dashboard", "business-analysis", "meetings", "notebook", "minutes", "clickup", "usage", "settings"];
     setAllowedPages(pages);
     setSidebarOrder(pages);
     setAskEchoEnabled(true);
@@ -573,7 +575,7 @@ export default function Home() {
           const suggestion = await runStructured<{ meeting_title: string; meeting_type: string; location: string; attendees: string[] }>(
             'Extract meeting details from the transcript. Create a concise, specific title in 3 to 8 words; use a company or client only if named and avoid generic titles. Set meeting_type to Internal, External, or Team only when supported, otherwise an empty string. Set location only if a venue is explicitly mentioned, otherwise an empty string. Return strict JSON with meeting_title, meeting_type, location, and attendees (names explicitly mentioned). Do not infer details.',
             rawTranscript,
-            { model: "haiku" },
+            { model: "haiku", feature: "Meeting details" },
           );
           const suggestedTitle = String(suggestion.meeting_title || "").trim();
           const suggestedType = ["Internal", "External", "Team"].find((value) => value === suggestion.meeting_type);
@@ -601,7 +603,7 @@ export default function Home() {
       const momRes = await runStructured<any>(
         `Create factual meeting minutes in JSON. Return fields: summary, bottom_line, matched_items (array of objects with topic_title, category, importance, why_it_matters, discussion_point, evidence_quote, action_plan, indicative_delivery_date, person_in_charge, confidence), recommended_missed_points (same item shape), and other_discussions. Use only supported facts. Distinguish decisions from proposals and open questions. Only create action plans for explicit commitments. Use direct transcript evidence and timestamps; meeting notes are context and never evidence quotes. Summary should be one concise paragraph; bottom_line should separately state the outcome or unresolved status. Omit routine chatter. For each discussion point, write one introductory paragraph followed by optional hyphen bullets. Use empty arrays or strings where appropriate.`,
         `<topics_of_interest>\n${topics}\n</topics_of_interest>\n\n<meeting_notes>\n${notesToUse || "No meeting notes provided."}\n</meeting_notes>\n\n<transcript>\n${rawTranscript || pastedText}\n</transcript>`,
-        { model: "sonnet" },
+        { model: "sonnet", feature: "Meeting minutes" },
       );
 
       if (!metadata.end_time) setMetadata((current: any) => ({ ...current, end_time: new Date().toTimeString().slice(0, 5) }));
@@ -688,7 +690,7 @@ export default function Home() {
       const res = await runStructured<any>(
         `Create factual meeting minutes in JSON. Return fields: summary, bottom_line, matched_items (array of objects with topic_title, category, importance, why_it_matters, discussion_point, evidence_quote, action_plan, indicative_delivery_date, person_in_charge, confidence), recommended_missed_points (same item shape), and other_discussions. Use only supported facts. Distinguish decisions from proposals and open questions. Only create action plans for explicit commitments. Use direct transcript evidence and timestamps; meeting notes are context and never evidence quotes. Summary should be one concise paragraph; bottom_line should separately state the outcome or unresolved status. Omit routine chatter. For each discussion point, write one introductory paragraph followed by optional hyphen bullets. Use empty arrays or strings where appropriate.`,
         `<topics_of_interest>\n${topics}\n</topics_of_interest>\n\n<meeting_notes>\n${additionalMeetingNotes || "No meeting notes provided."}\n</meeting_notes>\n\n<transcript>\n${content}\n</transcript>`,
-        { model: "sonnet" },
+        { model: "sonnet", feature: "Meeting minutes" },
       );
       if (!metadata.end_time) setMetadata((current: any) => ({ ...current, end_time: new Date().toTimeString().slice(0, 5) }));
       setMomItems(
@@ -851,7 +853,7 @@ export default function Home() {
       const data = await runStructured<{ topics: DiscoveredTopicItem[] }>(
         `Find material discussion points missing from the current minutes. ${activeQuery?.trim() ? `Focus the review on: ${activeQuery.trim()}.` : "Review the whole transcript."} Exclude topics already covered. Return JSON {"topics":[...]}; each item must have topic_title, discussion_point, evidence_quote, action_plan, indicative_delivery_date, person_in_charge, confidence (High, Medium, or Low). Only include source-supported decisions, actions, risks, open questions, or important context. Existing topics: ${momItems.map((item) => item.topic_title).join("; ") || "none"}.`,
         `<meeting_notes>\n${additionalMeetingNotes}\n</meeting_notes>\n\n<transcript>\n${transcript}\n</transcript>`,
-        { model: "haiku" },
+        { model: "haiku", feature: "Discover topics" },
       );
       const incomingList: DiscoveredTopicItem[] = data.topics || [];
       if (activeQuery?.trim() && missedTopics.length > 0) {
@@ -1274,6 +1276,8 @@ export default function Home() {
             )}
 
             {currentView === "settings" && <SettingsPage />}
+
+            {currentView === "usage" && <UsageView meetings={archivedMeetings} />}
 
             {currentView === "clickup" && <ClickUpPendingView onOpenSettings={() => handleSelectView("settings")} />}
 
@@ -2322,6 +2326,7 @@ export default function Home() {
       </div>
 
       <WorkbenchStatusBar updateState={updateState} onOpenUpdates={openUpdateDialog} />
+      <EventReminderCenter onOpenDashboard={() => handleSelectView("dashboard")} />
       <DesktopUpdateDialog
         open={isUpdateDialogOpen}
         state={updateState}

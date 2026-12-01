@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { formatAsOf, formatReset, usageLevel, useClaudeUsage, windowPercent, type UsageWindow } from "@/lib/claudeUsage";
 import { AlertTriangle, CheckCircle2, Download, LogIn, LogOut, RefreshCw, XCircle } from "lucide-react";
 
 export type ClaudeStatus = {
@@ -42,9 +43,23 @@ function planLabel(plan?: string | null) {
 
 const button = "inline-flex items-center gap-1.5 border px-3 py-2 text-xs disabled:opacity-50";
 
+const BAR = { ok: "bg-emerald-500", warn: "bg-amber-500", high: "bg-red-500", reset: "bg-emerald-500" } as const;
+
+function UsageBar({ label, window }: { label: string; window: UsageWindow | null }) {
+  if (!window) return null;
+  const percent = windowPercent(window);
+  return <div>
+    <div className="flex justify-between text-[11px]"><span>{label}</span><span className="tabular-nums text-vscode-muted">{percent === null ? "reset" : `${percent}% · resets ${formatReset(window.resetsAt)}`}</span></div>
+    <div className="mt-1 h-1.5 w-full bg-vscode-border" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? 0}>
+      <div className={`h-full ${BAR[usageLevel(window)]}`} style={{ width: `${percent ?? 0}%` }} />
+    </div>
+  </div>;
+}
+
 /** Settings → Claude: shows whether Claude Code is installed and signed in, and helps the user do both. */
 export function ClaudeConnectionSettings() {
   const [status, setStatus] = useState<ClaudeStatus | null>(null);
+  const usage = useClaudeUsage();
   const [checking, setChecking] = useState(false);
   const [waiting, setWaiting] = useState<"install" | "sign-in" | null>(null);
   const [error, setError] = useState("");
@@ -187,6 +202,13 @@ export function ClaudeConnectionSettings() {
         </div>
       </div>}
     </div>
+
+    {usage && (state === "connected" || state === "api") && <div className="mt-3 space-y-2 border border-vscode-border p-3">
+      <p className="text-[11px] font-semibold">Plan usage <span className="font-normal text-vscode-muted">· whole Claude account · as of {formatAsOf(usage.observedAt)}</span></p>
+      <UsageBar label="5-hour limit" window={usage.fiveHour} />
+      <UsageBar label="Weekly limit" window={usage.sevenDay} />
+      <p className="text-[10px] text-vscode-muted">Updates after each Mosaic AI request; Mosaic never spends usage just to check.</p>
+    </div>}
 
     {showWaiting && <p className="mt-2 text-[11px] text-vscode-muted">{waiting === "install" ? "Installing in the other window… Come back here when it says Finished." : "Waiting for you to sign in in your browser… Come back here when you're done."}</p>}
     {error && <p role="alert" className="mt-2 text-[11px] text-red-400">{error}</p>}

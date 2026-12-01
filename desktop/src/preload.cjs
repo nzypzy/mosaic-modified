@@ -48,12 +48,34 @@ contextBridge.exposeInMainWorld("mosaicDesktop", Object.freeze({
   respondToCodexApproval: (id, accepted) => ipcRenderer.invoke("mosaic:codex-approval", id, accepted),
   openClaudeTerminal: (action) => ipcRenderer.invoke("mosaic:claude-open-terminal", action),
   signOutClaude: () => ipcRenderer.invoke("mosaic:claude-sign-out"),
-  runClaudeStructured: (prompt, model) => ipcRenderer.invoke("mosaic:claude-structured", prompt, model),
+  getClaudeUsage: () => ipcRenderer.invoke("mosaic:claude-usage"),
+  onClaudeUsage: (listener) => {
+    const handler = (_event, limits) => listener(limits);
+    ipcRenderer.on("mosaic:claude-usage-updated", handler);
+    return () => ipcRenderer.removeListener("mosaic:claude-usage-updated", handler);
+  },
+  runClaudeStructured: (prompt, model, feature) => ipcRenderer.invoke("mosaic:claude-structured", prompt, model, feature),
+  getUsageLog: () => ipcRenderer.invoke("mosaic:usage-log"),
+  clearUsageLog: () => ipcRenderer.invoke("mosaic:usage-log-clear"),
+  onUsageLog: (listener) => {
+    const handler = (_event, entry) => listener(entry);
+    ipcRenderer.on("mosaic:usage-log-updated", handler);
+    return () => ipcRenderer.removeListener("mosaic:usage-log-updated", handler);
+  },
   setNativeTheme: (preference) => ipcRenderer.invoke("mosaic:set-native-theme", preference),
   listLocalThemes: () => ipcRenderer.invoke("mosaic:list-local-themes"),
   importLocalTheme: () => ipcRenderer.invoke("mosaic:import-local-theme"),
   exportLocalTheme: (input) => ipcRenderer.invoke("mosaic:export-local-theme", input),
   openLocalThemesFolder: () => ipcRenderer.invoke("mosaic:open-local-themes-folder"),
+  getEventReminderSettings: () => ipcRenderer.invoke("mosaic:event-reminder-settings"),
+  saveEventReminderSettings: (value) => ipcRenderer.invoke("mosaic:event-reminder-save-settings", value),
+  snoozeEventReminder: (reminder, choice) => ipcRenderer.invoke("mosaic:event-reminder-snooze", reminder, choice),
+  getEventDigest: () => ipcRenderer.invoke("mosaic:event-reminder-digest"),
+  onEventReminders: (listener) => {
+    const handler = (_event, payload) => listener(payload);
+    ipcRenderer.on("mosaic:event-reminders", handler);
+    return () => ipcRenderer.removeListener("mosaic:event-reminders", handler);
+  },
   getClickUpStatus: () => ipcRenderer.invoke("mosaic:clickup-status"),
   getClickUpSnapshot: () => ipcRenderer.invoke("mosaic:clickup-snapshot"),
   saveClickUpToken: (token) => ipcRenderer.invoke("mosaic:clickup-save-token", token),

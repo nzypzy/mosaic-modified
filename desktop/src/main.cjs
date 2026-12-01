@@ -8,6 +8,7 @@ const { startLocalAppServer } = require("./local-app-server.cjs");
 const { ClaudeCliServer, findClaudeExecutable, openClaudeTerminal } = require("./claude-cli-server.cjs");
 const { syncWorkspace } = require("./workspace-sync.cjs");
 const { ClickUpSync, clickUpRequest, parseListId } = require("./clickup-sync.cjs");
+const { EventReminders, normalizeSettings: normalizeReminderSettings } = require("./event-reminders.cjs");
 const { MAX_THEME_BYTES, MAX_THEMES, THEME_ID, parseThemeFile, prepareImportedTheme } = require("./local-themes.cjs");
 
 const WORKSPACE_FOLDER_NAME = "Mosaic Data";
@@ -22,6 +23,7 @@ let localAppServer;
 let localAppOptions;
 let codexAppServer;
 let clickUpSync;
+let eventReminders;
 let backupTimer;
 let dailyBackupInProgress = false;
 const APP_PARTITION = developmentRun ? "persist:mosaic-local-first-dev" : "persist:mosaic-local-first";
@@ -39,7 +41,7 @@ let workspaceSyncInterval;
 let workspaceSyncInProgress = false;
 let workspaceSyncState = { status: "idle", uploaded: 0, downloaded: 0, deleted: 0, syncedAt: null, error: null };
 const updateState = { status: "idle", currentVersion: app.getVersion(), version: null, percent: 0, releaseNotes: null, error: null };
-let settings = { startWithWindows: false, closeToTrayNoticeShown: false, mediaPermissionGranted: false, codexWorkspaceDirectory: null, workspaceParentDirectory: null, devWorkspaceDirectory: null, supabaseUrl: "", encryptedSupabaseKey: null, encryptedApiKeys: {}, encryptedGroqTranscriptionKeys: [], encryptedClickUpToken: null, clickUpLists: [], clickUpNotifyScope: "mine", themePreference: "dark" };
+let settings = { startWithWindows: false, closeToTrayNoticeShown: false, mediaPermissionGranted: false, codexWorkspaceDirectory: null, workspaceParentDirectory: null, devWorkspaceDirectory: null, supabaseUrl: "", encryptedSupabaseKey: null, encryptedApiKeys: {}, encryptedGroqTranscriptionKeys: [], encryptedClickUpToken: null, clickUpLists: [], clickUpNotifyScope: "mine", themePreference: "dark", eventReminders: normalizeReminderSettings({}) };
 let displayCaptureSequence = 0;
 const pendingDisplayCaptures = new Map();
 
@@ -147,7 +149,7 @@ if (!app.requestSingleInstanceLock()) {
     const workspaceDirectory = developmentRun
       ? settings.devWorkspaceDirectory
       : path.join(settings.workspaceParentDirectory, WORKSPACE_FOLDER_NAME);
-    for (const folder of ["IT Projects", "Meetings", "Notebook", "Notetaker", path.join("Notetaker", "Recordings")]) {
+    for (const folder of ["IT Projects", "Meetings", "Notebook", "Notetaker", "Calendar", path.join("Notetaker", "Recordings")]) {
       fs.mkdirSync(path.join(workspaceDirectory, folder), { recursive: true });
     }
     const appPath = app.isPackaged
@@ -183,10 +185,12 @@ if (!app.requestSingleInstanceLock()) {
     registerCodexBridge();
     registerClickUpBridge();
     registerThemeBridge();
+    registerEventReminderBridge();
     registerUpdateBridge();
     createTray();
     createMainWindow();
     clickUpSync.start();
+    eventReminders.start();
     startUpdateChecks();
     applyStartupSetting();
     scheduleNextReminder();
@@ -245,6 +249,7 @@ function readSettings() {
         : [],
       clickUpNotifyScope: saved.clickUpNotifyScope === "all" ? "all" : "mine",
       themePreference: ["light", "dark", "system"].includes(saved.themePreference) ? saved.themePreference : "dark",
+      eventReminders: normalizeReminderSettings(saved.eventReminders),
       codexWorkspaceDirectory: typeof saved.codexWorkspaceDirectory === "string" && fs.existsSync(saved.codexWorkspaceDirectory) && fs.statSync(saved.codexWorkspaceDirectory).isDirectory()
         ? path.resolve(saved.codexWorkspaceDirectory) : null,
       reminder: saved.reminder && saved.reminder.enabled === true && Number.isFinite(Number(saved.reminder.intervalSeconds))
@@ -1033,9 +1038,23 @@ function registerCodexBridge() {
       if (mainWindow && !mainWindow.isDestroyed() && isAppOrigin(mainWindow.webContents.getURL())) {
         mainWindow.webContents.send("mosaic:codex-event", payload);
       }
-    }, () => APP_ORIGIN, { scratchDirectory: path.join(app.getPath("userData"), "claude-scratch") });
+    }, () => APP_ORIGIN, { scratchDirectory: path.join(app.getPath("userData"), "claude-scratch"), onRateLimit: recordClaudeUsage, onUsage: appendUsageLog });
     return codexAppServer;
   };
+  ipcMain.handle("mosaic:claude-usage", (event) => {
+    if (!isTrustedSender(event)) throw new Error("Claude is only available inside Mosaic.");
+    return readClaudeUsage();
+  });
+  ipcMain.handle("mosaic:usage-log", (event) => {
+    if (!isTrustedSender(event)) throw new Error("Usage is only available inside Mosaic.");
+    return readUsageLog();
+  });
+  ipcMain.handle("mosaic:usage-log-clear", (event) => {
+    if (!isTrustedSender(event)) throw new Error("Usage is only available inside Mosaic.");
+    usageLog = [];
+    try { fs.rmSync(usageLogPath(), { force: true }); } catch { /* nothing to clear */ }
+    return true;
+  });
   // Ask Echo works in the chosen folder, or in the Mosaic Data folder by default.
   const chatWorkspace = () => {
     if (settings.codexWorkspaceDirectory) return settings.codexWorkspaceDirectory;
@@ -1185,6 +1204,12 @@ function registerCodexBridge() {
       await api(`/api/meetings?id=${encodeURIComponent(id)}`, { method: "DELETE" });
       return { undone: true };
     }
+    if (action.kind === "event" && id && title) {
+      const current = await api("/api/local/records?feature=events");
+      if (!Array.isArray(current.records) || !current.records.some((record) => record?.id === id && record?.data?.title === title)) throw new Error("This event changed since it was created. Undo was cancelled.");
+      await api(`/api/local/records?feature=events&id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      return { undone: true };
+    }
     if (action.kind === "project" && id && title) {
       const current = await api("/api/business-analysis");
       if (!current.state?.projects?.some((project) => project.id === id && project.name === title)) throw new Error("This project changed since it was created. Undo was cancelled.");
@@ -1224,11 +1249,11 @@ function registerCodexBridge() {
     return getCodexServer().sendMessage(prompt.trim(), model);
   });
 
-  ipcMain.handle("mosaic:claude-structured", async (event, prompt, model) => {
+  ipcMain.handle("mosaic:claude-structured", async (event, prompt, model, feature) => {
     if (!isTrustedSender(event)) throw new Error("Claude is only available inside Mosaic.");
     if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 2_000_000) throw new Error("The AI request is empty or too long.");
     if (typeof model !== "string" || model.length > 40) throw new Error("Choose a Claude model first.");
-    return getCodexServer().runOnce(prompt, model);
+    return getCodexServer().runOnce(prompt, model, { feature: typeof feature === "string" ? feature.slice(0, 60) : "AI feature" });
   });
 
   ipcMain.handle("mosaic:codex-interrupt", async (event) => {
@@ -1240,6 +1265,107 @@ function registerCodexBridge() {
     if (!isTrustedSender(event) || typeof accepted !== "boolean" || (typeof id !== "number" && typeof id !== "string")) return false;
     return getCodexServer()?.respondToApproval(id, accepted) || false;
   });
+}
+
+// Calendar reminders (rules by event type, quiet hours, morning digest). See src/event-reminders.cjs.
+function registerEventReminderBridge() {
+  const isTrusted = (event) => Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents && isAppOrigin(event.senderFrame?.url || ""));
+  const guard = (event) => { if (!isTrusted(event)) throw new Error("Reminders are only available inside Mosaic."); };
+  const sendToApp = (payload) => {
+    if (mainWindow && !mainWindow.isDestroyed() && isAppOrigin(mainWindow.webContents.getURL())) mainWindow.webContents.send("mosaic:event-reminders", payload);
+  };
+  // Overdue ClickUp tasks assigned to me (read-only snapshot) for the morning digest.
+  const clickUpOverdue = () => {
+    try {
+      const snapshot = clickUpSync?.snapshot();
+      const me = snapshot?.user?.id;
+      const startOfToday = new Date(new Date().setHours(0, 0, 0, 0)).getTime();
+      return (snapshot?.tasks || []).filter((task) => task.dueDate && task.dueDate < startOfToday && task.statusType !== "closed" && task.statusType !== "done" && (!me || task.assignees.some((assignee) => assignee.id === me))).length;
+    } catch { return 0; }
+  };
+  eventReminders = new EventReminders({
+    getCalendarDirectory: () => path.join(workspaceDirectory(), "Calendar"),
+    getSettings: () => settings.eventReminders,
+    statePath: path.join(app.getPath("userData"), "event-reminders-state.json"),
+    extraDigest: () => ({ clickUpOverdue: clickUpOverdue() }),
+    notify: (payload) => {
+      sendToApp(payload);
+      if (!Notification.isSupported()) return;
+      let title;
+      let body;
+      if (payload.kind === "digest") {
+        title = "Good morning: your day in Mosaic";
+        body = [`${payload.today.length} event${payload.today.length === 1 ? "" : "s"} today`, payload.overdue.length ? `${payload.overdue.length} overdue deadline${payload.overdue.length === 1 ? "" : "s"}` : "", payload.clickUpOverdue ? `${payload.clickUpOverdue} overdue ClickUp task${payload.clickUpOverdue === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+      } else if (payload.items.length === 1) {
+        title = `${payload.items[0].label}: ${payload.items[0].title}`;
+        body = payload.items[0].time ? `At ${payload.items[0].time}. Open Mosaic to mark it done or snooze.` : "Open Mosaic to mark it done or snooze.";
+      } else {
+        title = `${payload.items.length} reminders`;
+        body = payload.items.slice(0, 4).map((item) => `${item.title} (${item.label.toLowerCase()})`).join(" · ");
+      }
+      const notification = new Notification({ title, body, silent: false });
+      notification.on("click", () => { showMainWindow(); sendToApp(payload); });
+      notification.show();
+    },
+  });
+  ipcMain.handle("mosaic:event-reminder-settings", (event) => { guard(event); return settings.eventReminders; });
+  ipcMain.handle("mosaic:event-reminder-save-settings", (event, value) => {
+    guard(event);
+    settings.eventReminders = normalizeReminderSettings({ ...settings.eventReminders, ...(value && typeof value === "object" ? value : {}) });
+    saveSettings();
+    return settings.eventReminders;
+  });
+  ipcMain.handle("mosaic:event-reminder-snooze", (event, reminder, choice) => { guard(event); return eventReminders.snooze(reminder, choice); });
+  ipcMain.handle("mosaic:event-reminder-digest", (event) => { guard(event); return { kind: "digest", ...eventReminders.digestNow() }; });
+}
+
+// --- Usage log: one entry per Mosaic AI request (feature, model, tokens, API-equivalent cost). Profile only. ---
+const usageLogPath = () => path.join(app.getPath("userData"), "claude-usage-log.json");
+const USAGE_LOG_DAYS = 180;
+const USAGE_LOG_MAX = 5_000;
+let usageLog;
+
+function readUsageLog() {
+  if (!usageLog) {
+    try {
+      const saved = JSON.parse(fs.readFileSync(usageLogPath(), "utf8"));
+      usageLog = Array.isArray(saved) ? saved.filter((entry) => entry && Number.isFinite(entry.at)) : [];
+    } catch { usageLog = []; }
+  }
+  return usageLog;
+}
+
+function appendUsageLog(entry) {
+  const cutoff = Date.now() - USAGE_LOG_DAYS * 86_400_000;
+  usageLog = [...readUsageLog().filter((item) => item.at >= cutoff), entry].slice(-USAGE_LOG_MAX);
+  try { fs.writeFileSync(usageLogPath(), JSON.stringify(usageLog), { encoding: "utf8", mode: 0o600 }); } catch { /* display only */ }
+  if (mainWindow && !mainWindow.isDestroyed() && isAppOrigin(mainWindow.webContents.getURL())) mainWindow.webContents.send("mosaic:usage-log-updated", entry);
+}
+
+// --- Claude plan usage (5-hour and weekly), as reported by Claude Code with each Mosaic AI request ---
+const claudeUsagePath = () => path.join(app.getPath("userData"), "claude-usage.json");
+let claudeUsage;
+
+function readClaudeUsage() {
+  if (claudeUsage === undefined) {
+    try { claudeUsage = JSON.parse(fs.readFileSync(claudeUsagePath(), "utf8")); } catch { claudeUsage = null; }
+  }
+  return claudeUsage?.limits || null;
+}
+
+function recordClaudeUsage(limits) {
+  readClaudeUsage();
+  const previous = claudeUsage || {};
+  // One warning per 5-hour window when it passes 90%.
+  const resetsAt = limits.fiveHour?.resetsAt || null;
+  const crossed = (limits.fiveHour?.utilization || 0) >= 0.9 && previous.warnedFor !== resetsAt;
+  claudeUsage = { limits, warnedFor: crossed ? resetsAt : previous.warnedFor || null };
+  try { fs.writeFileSync(claudeUsagePath(), JSON.stringify(claudeUsage), { encoding: "utf8", mode: 0o600 }); } catch { /* display only */ }
+  if (mainWindow && !mainWindow.isDestroyed() && isAppOrigin(mainWindow.webContents.getURL())) mainWindow.webContents.send("mosaic:claude-usage-updated", limits);
+  if (crossed && Notification.isSupported()) {
+    const reset = resetsAt ? new Date(resetsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "later";
+    new Notification({ title: `Claude 5-hour limit at ${Math.round(limits.fiveHour.utilization * 100)}%`, body: `AI features may pause until it resets at ${reset}.` }).show();
+  }
 }
 
 function registerClickUpBridge() {

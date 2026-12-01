@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-export type LocalFeature = "it-projects" | "meetings" | "tasks" | "my-day" | "notebook" | "notetaker";
+export type LocalFeature = "it-projects" | "meetings" | "tasks" | "my-day" | "notebook" | "notetaker" | "events";
 export type LocalRecord<T = Record<string, unknown>> = {
   id: string;
   feature: LocalFeature;
@@ -19,6 +19,7 @@ const FEATURE_FOLDERS: Record<LocalFeature, string> = {
   "my-day": "Notebook",
   notebook: "Notebook",
   notetaker: "Notetaker",
+  events: "Calendar",
 };
 
 export function isLocalFeature(value: unknown): value is LocalFeature {

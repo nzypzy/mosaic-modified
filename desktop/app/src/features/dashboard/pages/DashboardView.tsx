@@ -4,21 +4,23 @@ import React, { useMemo, useState } from "react";
 import { 
   Calendar as CalendarIcon, 
   Users, 
-  Building2, 
   ChevronLeft, 
   ChevronRight, 
   ArrowRight, 
   Plus,
   Lock,
-  Clock,
-  PhilippinePeso,
-  Zap
+  Clock
 } from "lucide-react";
 import { ArchivedMeeting } from "@/features/meetings/types/meeting";
+import { meetingDurationMinutes } from "@/features/usage/lib/usageEstimates";
 import { formatEchoDate } from "@/lib/dateUtils";
 import { ClickUpDashboardPanel } from "@/features/clickup/components/ClickUpDashboardPanel";
 import { useClickUpSnapshot } from "@/features/clickup/hooks/useClickUpSnapshot";
 import { calendarMarks, type CalendarTaskMark } from "@/features/clickup/lib/clickupDesktop";
+import { EventModal } from "@/features/calendar/components/EventModal";
+import { CalendarEventList, eventDotClass } from "@/features/calendar/components/CalendarEventList";
+import { useCalendarEvents } from "@/features/calendar/hooks/useCalendarEvents";
+import { localToday, occurrencesByDay, upcoming, type CalendarEvent } from "@/features/calendar/lib/events";
 
 interface DashboardViewProps {
   meetings: ArchivedMeeting[];
@@ -87,28 +89,6 @@ function DatePickerInput({
   );
 }
 
-function getMeetingDurationMinutes(m: ArchivedMeeting): number {
-  if (typeof m.duration_minutes === "number" && m.duration_minutes > 0) return m.duration_minutes;
-  if (typeof m.duration_seconds === "number" && m.duration_seconds > 0) return Math.max(1, Math.round(m.duration_seconds / 60));
-  // Estimate from start and end time if present
-  const sm = (m as any).start_time;
-  const em = (m as any).end_time;
-  if (sm && em) {
-    const [sh, smin] = sm.split(":").map(Number);
-    const [eh, emin] = em.split(":").map(Number);
-    if (!isNaN(sh) && !isNaN(smin) && !isNaN(eh) && !isNaN(emin)) {
-      const diff = (eh * 60 + emin) - (sh * 60 + smin);
-      if (diff > 0) return diff;
-    }
-  }
-  // Estimate from transcript word count (~130 wpm)
-  if (m.transcript && m.transcript.trim().length > 0) {
-    const words = m.transcript.trim().split(/\s+/).length;
-    return Math.max(5, Math.round(words / 130));
-  }
-  return 30; // fallback reasonable default
-}
-
 export function DashboardView({
   meetings,
   onOpenMeeting,
@@ -131,6 +111,14 @@ export function DashboardView({
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const selectedDayMarks = selectedDay ? taskMarks.get(selectedDay) || [] : [];
 
+  // Own calendar events (Mosaic Data/Calendar), including repeating ones.
+  const { events, reload: reloadEvents } = useCalendarEvents();
+  const monthKey = `${selectedYear}-${String(selectedMonth + 1).padStart(2, "0")}`;
+  const monthEvents = useMemo(() => occurrencesByDay(events, `${monthKey}-01`, `${monthKey}-31`), [events, monthKey]);
+  const selectedDayEvents = useMemo(() => selectedDay ? occurrencesByDay(events, selectedDay, selectedDay).get(selectedDay) || [] : [], [events, selectedDay]);
+  const upcomingEvents = useMemo(() => upcoming(events, localToday()), [events]);
+  const [eventEditor, setEventEditor] = useState<{ event?: CalendarEvent; date?: string; newOn?: string } | null>(null);
+
   // Filter computation
   const filteredMeetings = meetings.filter((m) => {
     if (filterMode === "specific") {
@@ -143,25 +131,6 @@ export function DashboardView({
     }
     return true;
   });
-
-  // Metrics computation based on active date filter
-  const totalMeetings = filteredMeetings.length;
-
-  // AI Compute Cost rates (in PHP)
-  // Groq Whisper Large v3 Turbo: $0.04 / hr audio @ ~₱57/USD = ₱2.28 / hr
-  // DeepSeek Chat Summarization: ~$0.0044 / hr transcript & output @ ~₱57/USD = ₱0.25 / hr
-  const GROQ_WHISPER_TURBO_PHP_PER_HOUR = 2.28;
-  const DEEPSEEK_SUMMARY_PHP_PER_HOUR = 0.25;
-  const TOTAL_AI_PHP_PER_HOUR = GROQ_WHISPER_TURBO_PHP_PER_HOUR + DEEPSEEK_SUMMARY_PHP_PER_HOUR;
-
-  const totalMinutes = filteredMeetings.reduce((acc, m) => acc + getMeetingDurationMinutes(m), 0);
-  const totalHours = Math.floor(totalMinutes / 60);
-  const remMinutes = totalMinutes % 60;
-  const avgMinutes = totalMeetings > 0 ? Math.round(totalMinutes / totalMeetings) : 0;
-  const formattedMeetingTime = totalHours > 0 ? `${totalHours}h ${remMinutes}m` : `${remMinutes}m`;
-
-  const totalCostPhp = (totalMinutes / 60) * TOTAL_AI_PHP_PER_HOUR;
-  const avgCostPerMeeting = totalMeetings > 0 ? totalCostPhp / totalMeetings : 0;
 
   // Calendar logic
   const daysInMonth = new Date(selectedYear, selectedMonth + 1, 0).getDate();
@@ -266,57 +235,6 @@ export function DashboardView({
         </div>
       </div>
 
-      {/* 4 Stat Metric Cards (Sharp edgy geometry) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* CARD 1: TOTAL MEETINGS */}
-        <div className="bg-[#FFFCFB] border border-gray-200/90 p-5 rounded-none shadow-2xs">
-          <div className="flex items-center justify-between text-gray-400 mb-2">
-            <span className="text-[10px] font-bold tracking-widest uppercase text-gray-500">
-              Total Meetings
-            </span>
-            <Building2 size={16} className="text-[#003366]" />
-          </div>
-          <div className="text-3xl font-serif font-bold text-[#003366]">{totalMeetings}</div>
-        </div>
-
-        {/* CARD 2: TOTAL MEETING TIME */}
-        <div className="bg-[#FFFCFB] border border-gray-200/90 p-5 rounded-none shadow-2xs">
-          <div className="flex items-center justify-between text-gray-400 mb-2">
-            <span className="text-[10px] font-bold tracking-widest uppercase text-gray-500">
-              Total Meeting Time
-            </span>
-            <Clock size={16} className="text-[#C9AB4C]" />
-          </div>
-          <div className="text-3xl font-serif font-bold text-[#003366]">{formattedMeetingTime}</div>
-        </div>
-
-        {/* CARD 3: TOTAL MEETING COST */}
-        <div className="bg-[#FFFCFB] border border-gray-200/90 p-5 rounded-none shadow-2xs">
-          <div className="flex items-center justify-between text-gray-400 mb-2">
-            <span className="text-[10px] font-bold tracking-widest uppercase text-gray-500">
-              Total Meeting Cost
-            </span>
-            <PhilippinePeso size={16} className="text-[#C9AB4C]" />
-          </div>
-          <div className="text-3xl font-serif font-bold text-[#003366]">
-            ₱{totalCostPhp.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </div>
-        </div>
-
-        {/* CARD 4: COST / HOUR */}
-        <div className="bg-[#FFFCFB] border border-gray-200/90 p-5 rounded-none shadow-2xs">
-          <div className="flex items-center justify-between text-gray-400 mb-2">
-            <span className="text-[10px] font-bold tracking-widest uppercase text-gray-500">
-              Cost / Hour
-            </span>
-            <Zap size={16} className="text-emerald-600" />
-          </div>
-          <div className="text-3xl font-serif font-bold text-[#003366]">
-            ₱{TOTAL_AI_PHP_PER_HOUR.toFixed(2)} <span className="text-sm font-sans font-normal text-gray-500">/ hr</span>
-          </div>
-        </div>
-      </div>
-
       <ClickUpDashboardPanel snapshot={clickUp} onOpenClickUp={onOpenClickUp} />
 
       {/* Main Grid: Recent Meetings (Left) & Calendar (Right) */}
@@ -367,12 +285,9 @@ export function DashboardView({
                         <span className="text-xs text-gray-500 flex items-center gap-1 font-medium">
                           <CalendarIcon size={12} className="text-gray-400" /> {formatEchoDate(meeting.date)}
                         </span>
-                        {/* Duration & Cost Badges */}
+                        {/* Duration badge (time and cost totals are on the Usage page) */}
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-none bg-slate-100 text-[#003366] border border-slate-200 flex items-center gap-1" title="Meeting Duration">
-                          <Clock size={10} className="text-[#C9AB4C]" /> {getMeetingDurationMinutes(meeting)}m
-                        </span>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-none bg-emerald-50 text-emerald-800 border border-emerald-200" title="Estimated AI Compute Cost">
-                          ₱{((getMeetingDurationMinutes(meeting) / 60) * TOTAL_AI_PHP_PER_HOUR).toFixed(2)}
+                          <Clock size={10} className="text-[#C9AB4C]" /> {meetingDurationMinutes(meeting)}m
                         </span>
                         {meeting.location && (
                           <span className="text-xs text-gray-500">
@@ -420,8 +335,11 @@ export function DashboardView({
         <div className="lg:col-span-5">
           <div className="bg-[#FFFCFB] border border-gray-200/90 rounded-none p-5 shadow-2xs">
             <div className="flex items-center justify-between mb-4">
-              <span className="text-xs font-bold tracking-widest uppercase text-[#003366]">
-                Calendar
+              <span className="flex items-center gap-2">
+                <span className="text-xs font-bold tracking-widest uppercase text-[#003366]">Calendar</span>
+                <button type="button" onClick={() => setEventEditor({ newOn: selectedDay || localToday() })} className="inline-flex items-center gap-1 border border-gray-200 px-1.5 py-0.5 text-[10px] font-semibold text-[#003366] hover:bg-[#C9AB4C]/15">
+                  <Plus size={11} /> Event
+                </button>
               </span>
               <div className="flex items-center gap-1">
                 <span className="text-xs font-semibold text-gray-700 mr-2">
@@ -488,12 +406,14 @@ export function DashboardView({
                 const hasTaskDue = marks.some((mark) => mark.kind === "due");
                 const hasTaskWindow = marks.some((mark) => mark.kind !== "due");
                 const isDaySelected = selectedDay === formattedDate;
+                const dayEvents = monthEvents.get(formattedDate) || [];
+                const hasEvent = dayEvents.length > 0;
 
                 return (
                   <button
                     key={`day-${dayNum}`}
                     type="button"
-                    title={marks.length ? `${marks.length} ClickUp task${marks.length === 1 ? "" : "s"}` : undefined}
+                    title={[hasEvent ? dayEvents.map((item) => item.event.title).join(", ") : "", marks.length ? `${marks.length} ClickUp task${marks.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") || undefined}
                     onClick={() => {
                       setSelectedDay((current) => current === formattedDate ? null : formattedDate);
                       if (hasMeeting) {
@@ -512,15 +432,16 @@ export function DashboardView({
                         ? "bg-[#C9AB4C]/25 text-[#003366] font-semibold border border-[#C9AB4C]/40"
                         : hasMeeting
                         ? `hover:bg-[#C9AB4C]/15 font-semibold text-[#003366] cursor-pointer ${hasTaskWindow ? "bg-sky-500/15" : ""}`
-                        : hasTaskDue || hasTaskWindow
+                        : hasTaskDue || hasTaskWindow || hasEvent
                         ? `font-semibold text-[#003366] hover:bg-sky-500/25 cursor-pointer ${hasTaskWindow ? "bg-sky-500/15" : ""}`
                         : "text-gray-600 hover:bg-[#FFFCFB]"
                     }`}
                   >
                     <span>{dayNum}</span>
-                    {(hasMeeting || hasTaskDue) && (
+                    {(hasMeeting || hasTaskDue || hasEvent) && (
                       <span className="absolute bottom-1 flex gap-0.5">
                         {hasMeeting && <span className="w-1.5 h-1.5 rounded-none bg-[#C9AB4C]" />}
+                        {hasEvent && <span className={`w-1.5 h-1.5 rounded-full ${eventDotClass(dayEvents[0].event.type)}`} />}
                         {hasTaskDue && <span className="w-1.5 h-1.5 rounded-full bg-sky-600" />}
                       </span>
                     )}
@@ -532,6 +453,7 @@ export function DashboardView({
             <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400">
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-none bg-[#C9AB4C]"></span>Meetings</span>
+                <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-violet-500"></span>Events</span>
                 <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-sky-600"></span>ClickUp due date</span>
                 <span className="flex items-center gap-1.5"><span className="w-3 h-2 bg-sky-500/15 border border-sky-500/30"></span>ClickUp timeline</span>
               </span>
@@ -541,9 +463,15 @@ export function DashboardView({
             {selectedDay && (
               <div className="mt-3 border-t border-gray-100 pt-3">
                 <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#003366]">ClickUp · {formatEchoDate(selectedDay)}</span>
-                  <button type="button" onClick={() => setSelectedDay(null)} className="text-[11px] text-gray-400 hover:text-gray-700">Close</button>
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#003366]">{formatEchoDate(selectedDay)}</span>
+                  <span className="flex items-center gap-3">
+                    <button type="button" onClick={() => setEventEditor({ newOn: selectedDay })} className="text-[11px] text-[#003366] hover:underline">+ Add event</button>
+                    <button type="button" onClick={() => setSelectedDay(null)} className="text-[11px] text-gray-400 hover:text-gray-700">Close</button>
+                  </span>
                 </div>
+                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-widest text-gray-400">Events</p>
+                <CalendarEventList items={selectedDayEvents} onOpen={(event, date) => setEventEditor({ event, date })} onChanged={() => void reloadEvents()} empty="No events on this date." />
+                <p className="mb-1.5 mt-3 text-[10px] font-bold uppercase tracking-widest text-gray-400">ClickUp</p>
                 {selectedDayMarks.length ? (
                   <ul className="space-y-1.5">
                     {selectedDayMarks.map(({ task, kind }) => (
@@ -558,10 +486,24 @@ export function DashboardView({
                 )}
               </div>
             )}
+
+            <div className="mt-3 border-t border-gray-100 pt-3">
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-[#003366]">Upcoming · next 14 days</p>
+              <CalendarEventList items={upcomingEvents} showDate onOpen={(event, date) => setEventEditor({ event, date })} onChanged={() => void reloadEvents()} empty="Nothing scheduled. Use + Event to add one." />
+            </div>
           </div>
         </div>
 
       </div>
+
+      {eventEditor && <EventModal
+        event={eventEditor.event}
+        occurrenceDate={eventEditor.date}
+        draft={eventEditor.newOn ? { date: eventEditor.newOn } : undefined}
+        onClose={() => setEventEditor(null)}
+        onSaved={() => { setEventEditor(null); void reloadEvents(); }}
+        onDeleted={() => { setEventEditor(null); void reloadEvents(); }}
+      />}
     </div>
   );
 }

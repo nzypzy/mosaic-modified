@@ -32,7 +32,7 @@ describe("MeetingSummaryEditor", () => {
 
     const [instruction, , options] = runStructured.mock.calls[0];
     expect(instruction).toContain("concise style");
-    expect(options).toEqual({ model: "sonnet" });
+    expect(options).toEqual({ model: "sonnet", feature: "Meeting summary refine" });
   });
 
   it("refines the summary using meeting notes and transcript, then keeps fields editable", async () => {

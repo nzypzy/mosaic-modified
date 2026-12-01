@@ -2,9 +2,9 @@
 
 import React from "react";
 import { createPortal } from "react-dom";
-import { AudioLines, BriefcaseBusiness, CalendarDays, ChevronDown, ChevronRight, LayoutGrid, ListChecks, LogOut, NotebookTabs, PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
+import { AudioLines, BriefcaseBusiness, CalendarDays, ChevronDown, ChevronRight, Gauge, LayoutGrid, ListChecks, LogOut, NotebookTabs, PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
 
-export type NavView = "dashboard" | "notebook" | "meetings" | "minutes" | "business-analysis" | "clickup" | "settings";
+export type NavView = "dashboard" | "notebook" | "meetings" | "minutes" | "business-analysis" | "clickup" | "usage" | "settings";
 
 interface SidebarProps {
   currentView: NavView;
@@ -33,6 +33,7 @@ const allNavItems = [
   { id: "notebook" as NavView, label: "Notebook", icon: NotebookTabs },
   { id: "minutes" as NavView, label: "Notetaker", icon: AudioLines },
   { id: "clickup" as NavView, label: "ClickUp", icon: ListChecks },
+  { id: "usage" as NavView, label: "Usage", icon: Gauge },
   { id: "settings" as NavView, label: "Settings", icon: Settings },
 ];
 

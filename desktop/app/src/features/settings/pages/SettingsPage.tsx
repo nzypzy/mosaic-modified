@@ -5,6 +5,7 @@ import { ExternalLink, FolderOpen, RefreshCw, Save } from "lucide-react";
 import { ClickUpSettings } from "@/features/clickup/components/ClickUpSettings";
 import { AppearanceSettings } from "@/features/settings/components/AppearanceSettings";
 import { ClaudeConnectionSettings } from "@/features/settings/components/ClaudeConnectionSettings";
+import { ReminderSettings } from "@/features/settings/components/ReminderSettings";
 
 type WorkspaceSettings = {
   directory: string;
@@ -132,6 +133,8 @@ export function SettingsPage() {
           })} className="inline-flex items-center gap-2 border border-vscode-border px-3 py-2 text-xs hover:bg-vscode-hover disabled:opacity-50"><FolderOpen size={14} /> Import .env keys</button>
         </div>
       </section>
+
+      <ReminderSettings />
 
       <ClickUpSettings />
 

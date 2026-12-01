@@ -302,7 +302,7 @@ export function MeetingSummaryEditor({
       const refined = await runStructured<{ summary: string; bottom_line: string }>(
         `Refine this meeting summary using the ${refinementStyle} style. Meeting notes are the primary source of truth; use the transcript only to add supported detail. Do not invent facts, decisions, dates, or owners. Return an object with concise string fields "summary" and "bottom_line".`,
         `Current summary:\n${summary}\n\nCurrent bottom line:\n${bottomLine}\n\nMeeting notes:\n${notes}\n\nTranscript:\n${transcript}`,
-        { model: "sonnet" },
+        { model: "sonnet", feature: "Meeting summary refine" },
       );
       onChange(String(refined.summary || ""), String(refined.bottom_line || ""));
     } catch (cause) {

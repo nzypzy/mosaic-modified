@@ -1,10 +1,11 @@
 "use client";
 
+import { ClaudeUsageIndicator } from "@/components/ClaudeUsageIndicator";
 import { useEffect, useState } from "react";
 import {
   Activity, Bell, Blocks, Check, ChevronDown, CloudDownload, Command, FilePlus2,
   FolderOpen, Gauge, HelpCircle, Info, LayoutGrid, ListChecks, MessageCircle,
-  Moon, NotebookTabs, Search, Settings2, Sparkles, Sun, Users, X,
+  Moon, NotebookTabs, Search, Settings2, Sun, Users, X,
 } from "lucide-react";
 import { useTheme } from "@/lib/theme";
 import type { NavView } from "@/components/Sidebar";
@@ -176,7 +177,7 @@ export function WorkbenchStatusBar({ updateState, onOpenUpdates }: WorkbenchStat
       </div>
       <div className="flex shrink-0 items-center gap-3">
         <span className="hidden items-center gap-1 sm:inline-flex"><ListChecks size={12} /> Local workspace</span>
-        <span className="hidden items-center gap-1 md:inline-flex"><Sparkles size={12} /> Claude</span>
+        <ClaudeUsageIndicator />
         <span>UTF-8</span>
         <span>Windows x64</span>
         <span className="tabular-nums">{updateState.currentVersion ? `v${updateState.currentVersion}` : "Mosaic"}</span>

@@ -8,6 +8,7 @@ import { getStoredClickUpListId, getStoredClickUpToken } from "@/lib/api";
 import { requestCentralClickUpSync, trackClickUpLiveRefresh } from "@/lib/clickupSyncClient";
 import { AutoResizeTextarea } from "@/components/AutoResizeTextarea";
 import type { NotebookActivityHistory } from "@/features/notebook/pages/NotebookView";
+import { NoteAiTools, type ApplyMode } from "@/features/notebook/components/NoteAiTools";
 import { useEchoAI } from "@/features/ask-echo/components/EchoAI";
 import { orderNotebookTasks } from "@/features/notebook/lib/notebookTaskOrdering";
 
@@ -509,7 +510,7 @@ export default function MyDayView({ userId, currentUserName, showDailyActivity =
       const result = await runStructured<{ draft: string }>(
         `Draft notes for ${dateLabel(date)} from the user's instruction. Return JSON with a single draft string. Keep facts from the provided day context, preserve names and dates, and do not add facts. User instruction: ${notesAiPrompt.trim() || "Improve and organize the existing notes while preserving all meaning."}`,
         JSON.stringify({ date, existingNotes, tasks: allTasks.map(({ name, description, completed, dueDate, priority }) => ({ name, description, completed, dueDate, priority })) }),
-        { model: "sonnet" },
+        { model: "sonnet", feature: "Notebook notes draft" },
       );
       const draft = String(result.draft || "").trim();
       if (!draft) throw new Error("Claude returned an empty notes draft.");
@@ -533,6 +534,20 @@ export default function MyDayView({ userId, currentUserName, showDailyActivity =
     setNotesAiDraft("");
   };
 
+  // Notes → Polish / Insights: write the reviewed result into the note (the original is never lost silently).
+  const applyNoteText = (text: string, mode: ApplyMode) => {
+    const editor = notesEditor.current;
+    if (!editor || !text.trim()) return;
+    if (mode === "append") {
+      editor.append(document.createTextNode(`${editor.innerText.trim() ? "\n\n" : ""}${text}`));
+    } else {
+      const original = editor.innerText.trim();
+      editor.textContent = text;
+      if (mode === "replace-keep-original" && original) editor.append(document.createTextNode(`\n\n--- Original (before Polish) ---\n${original}`));
+    }
+    handleNotesInput();
+  };
+
   const generateTaskDrafts = async () => {
     setTaskAiState("loading");
     setTaskAiError("");
@@ -540,7 +555,7 @@ export default function MyDayView({ userId, currentUserName, showDailyActivity =
       const result = await runStructured<{ tasks: Array<{ name?: string; description?: string; dueDate?: string | null; priority?: string }> }>(
         `Create a short list of actionable task suggestions for ${dateLabel(date)} from the user's instruction. Return JSON shaped as {"tasks":[{"name":"...","description":"...","dueDate":null,"priority":"high|none"}]}. Use dueDate only as YYYY-MM-DD. Do not create tasks or make changes. User instruction: ${taskAiPrompt.trim() || "Suggest the next actionable tasks from the day's notes and incomplete tasks."}`,
         JSON.stringify({ date, notes: notesEditor.current?.innerText || payload?.notes || "", tasks: allTasks.map(({ name, description, completed, dueDate, priority }) => ({ name, description, completed, dueDate, priority })) }),
-        { model: "haiku" },
+        { model: "haiku", feature: "Notebook task suggestions" },
       );
       const suggestions = (Array.isArray(result.tasks) ? result.tasks : []).map((task, index) => ({
         id: `ai-${Date.now()}-${index}`,
@@ -628,7 +643,7 @@ export default function MyDayView({ userId, currentUserName, showDailyActivity =
       const result = await runStructured<{ summary: string }>(
         'Summarize the user\'s My Day tasks as a short factual bullet list. Distinguish completed work from pending work. Do not invent progress or due dates. Return JSON with a summary string.',
         JSON.stringify(tasks.map(({ id, name, description, status, completed, dueDate }) => ({ id, name, description, status, completed, dueDate }))),
-        { model: "haiku" },
+        { model: "haiku", feature: "Notebook task summary" },
       );
       const summary = String(result.summary || "").trim();
       setTaskSummary(summary);
@@ -1122,6 +1137,7 @@ export default function MyDayView({ userId, currentUserName, showDailyActivity =
               <button type="button" title="Add link" aria-label="Add link" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => { rememberNotesSelection(); void ask({ title: "Add link", label: "Link address", placeholder: "https://…", confirmLabel: "Add link" }).then((url) => { if (url) formatNotes("createLink", url.trim()); }); }} className="grid h-7 w-7 place-items-center text-[#cccccc] hover:bg-[#3c3c3c] hover:text-white"><Link2 size={14} /></button>
             </div>
             <div ref={notesEditor} contentEditable={!personalListLoading && Boolean(personalList?.id)} suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label="Notes" aria-disabled={personalListLoading || !personalList?.id} data-placeholder="Capture decisions, reminders, or thoughts for this day…" onInput={handleNotesInput} onMouseUp={rememberNotesSelection} onKeyUp={rememberNotesSelection} onBlur={() => { rememberNotesSelection(); handleNotesInput(); }} onPaste={(event) => { event.preventDefault(); document.execCommand("insertText", false, event.clipboardData.getData("text/plain")); handleNotesInput(); }} className="mt-0 min-h-[420px] w-full resize-y overflow-y-auto whitespace-pre-wrap break-words border border-slate-200 border-t-0 bg-[#FFFCFB] p-3 text-sm leading-relaxed text-slate-700 outline-none focus:border-[#C9A84C] empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400 [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5 [&_blockquote]:border-l-2 [&_blockquote]:border-[#C9A84C] [&_blockquote]:pl-3 [&_a]:text-[#31577D] [&_a]:underline [&_strong]:font-bold [&_em]:italic [&_mark]:bg-amber-100 [&_small]:text-xs" />
+            {enableNotebookLists && <NoteAiTools noteDate={date} readNote={() => notesEditor.current?.innerText || ""} runStructured={runStructured} disabled={isWorking || personalListLoading || !personalList?.id} onApply={applyNoteText} />}
             {(noteError || payload?.notesError) && <div role="alert" className="mt-2 flex gap-2 text-xs text-red-700"><AlertCircle size={14} className="shrink-0" />{noteError || payload?.notesError}</div>}
             {payload?.noteTask?.url && <div className="mt-3"><a href={payload.noteTask.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[10px] text-[#31577D]">Open note task <ExternalLink size={11} /></a></div>}
           </section>

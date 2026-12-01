@@ -7,6 +7,7 @@ const ROUTE_BY_VIEW: Partial<Record<NavView, string>> = {
   minutes: "/meetings/notetaker",
   "business-analysis": "/it-projects",
   clickup: "/clickup",
+  usage: "/usage",
   settings: "/settings",
 };
 
@@ -24,6 +25,7 @@ export function navViewForPath(pathname: string): NavView | null {
   if (path === "/meetings" || path.startsWith("/meetings/")) return "meetings";
   if (path === "/ba" || path.startsWith("/ba/") || path === "/business-analysis" || path.startsWith("/business-analysis/") || path === "/it-projects" || path.startsWith("/it-projects/")) return "business-analysis";
   if (path === "/clickup" || path.startsWith("/clickup/")) return "clickup";
+  if (path === "/usage" || path.startsWith("/usage/")) return "usage";
   if (path === "/settings" || path.startsWith("/settings/")) return "settings";
   return null;
 }

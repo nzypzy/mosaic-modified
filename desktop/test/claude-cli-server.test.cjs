@@ -162,3 +162,58 @@ test("Claude Code sign-out runs `claude auth logout` and waits for running reque
   server.oneShots.add({});
   await assert.rejects(() => server.signOut(), /Wait for the current Claude request/);
 });
+
+test("Echo gets today's date and the next 7 days, so relative dates resolve correctly", () => {
+  const { todayLine } = require("../src/claude-cli-server.cjs");
+  const line = todayLine(new Date(2026, 11, 1, 10, 0));
+  assert.match(line, /^Today is Tuesday, 2026-12-01\. The next 7 days: Wed 2026-12-02, Thu 2026-12-03, Fri 2026-12-04, Sat 2026-12-05, Sun 2026-12-06, Mon 2026-12-07, Tue 2026-12-08\.$/);
+});
+
+test("plan usage: rate-limit events are read from one-shot requests (stream-json) and from chat", async () => {
+  const { parseRateLimit } = require("../src/claude-cli-server.cjs");
+  const event = { type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "five_hour", unifiedWindows: { five_hour: { utilization: 0.15, resetsAt: 1796103000 }, seven_day: { utilization: 0.21, resetsAt: 1796230800 } } } };
+  assert.deepEqual({ ...parseRateLimit(event), observedAt: 0 }, { status: "allowed", limitType: "five_hour", fiveHour: { utilization: 0.15, resetsAt: 1796103000000 }, sevenDay: { utilization: 0.21, resetsAt: 1796230800000 }, observedAt: 0 });
+  assert.equal(parseRateLimit({ type: "rate_limit_event" }), null);
+  assert.equal(parseRateLimit({ rate_limit_info: { unifiedWindows: {} } }), null);
+
+  const calls = [];
+  const limits = [];
+  const server = new ClaudeCliServer(() => {}, () => null, {
+    findExecutable: () => "C:\fake\claude.exe",
+    spawnProcess: fakeSpawn(calls),
+    scratchDirectory: fs.mkdtempSync(path.join(os.tmpdir(), "mosaic-claude-test-")),
+    onRateLimit: (value) => limits.push(value),
+  });
+  const pending = server.runOnce("Summarize", "haiku");
+  await flush();
+  const args = calls[0].args;
+  assert.equal(args[args.indexOf("--output-format") + 1], "stream-json");
+  assert.ok(args.includes("--verbose"));
+  calls[0].child.finish([{ type: "system", subtype: "init" }, event, { type: "result", subtype: "success", is_error: false, result: "Done." }]);
+  assert.equal(await pending, "Done.");
+  assert.equal(limits.length, 1);
+  assert.equal(limits[0].fiveHour.utilization, 0.15);
+});
+
+test("usage log: each finished request reports its feature, model, tokens and API-equivalent cost", async () => {
+  const { usageEntry } = require("../src/claude-cli-server.cjs");
+  const result = { type: "result", subtype: "success", is_error: false, result: "ok", total_cost_usd: 0.0123, duration_ms: 2100, usage: { input_tokens: 10, output_tokens: 58, cache_read_input_tokens: 200, cache_creation_input_tokens: 30344 }, modelUsage: { "claude-haiku-4-5": {} } };
+  assert.deepEqual({ ...usageEntry(result, "Meeting details", "haiku"), at: 0 }, { at: 0, feature: "Meeting details", model: "claude-haiku-4-5", inputTokens: 10, outputTokens: 58, cacheReadTokens: 200, cacheWriteTokens: 30344, costUsd: 0.0123, durationMs: 2100, ok: true });
+  assert.equal(usageEntry({ type: "assistant" }, "x", "haiku"), null);
+
+  const calls = [];
+  const entries = [];
+  const server = new ClaudeCliServer(() => {}, () => null, {
+    findExecutable: () => "C:\fake\claude.exe",
+    spawnProcess: fakeSpawn(calls),
+    scratchDirectory: fs.mkdtempSync(path.join(os.tmpdir(), "mosaic-claude-test-")),
+    onUsage: (entry) => entries.push(entry),
+  });
+  const pending = server.runOnce("Summarize", "sonnet", { feature: "Meeting minutes" });
+  await flush();
+  calls[0].child.finish([result]);
+  await pending;
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].feature, "Meeting minutes");
+  assert.equal(entries[0].costUsd, 0.0123);
+});
