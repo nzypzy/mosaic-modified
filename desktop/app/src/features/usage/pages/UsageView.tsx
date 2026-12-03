@@ -5,6 +5,7 @@ import { AudioLines, CalendarDays, Clock, Coins, Sparkles, Trash2 } from "lucide
 import type { ArchivedMeeting } from "@/features/meetings/types/meeting";
 import { formatAsOf, formatReset, usageLevel, useClaudeUsage, windowPercent, type UsageWindow } from "@/lib/claudeUsage";
 import { formatEchoDate } from "@/lib/dateUtils";
+import { ClaudeUsageRefreshButton } from "@/components/ClaudeUsageRefreshButton";
 import {
   CLAUDE_API_PRICES, DEFAULT_USD_TO_PHP, GROQ_USD_PER_AUDIO_HOUR, chartDays, formatMinutes, formatMoney, formatTokens, inPeriod, meetingUsage,
   periodBounds, requestUsage, type Period, type UsageLogEntry,
@@ -150,13 +151,13 @@ export function UsageView({ meetings }: { meetings: ArchivedMeeting[] }) {
     <div className="grid gap-4 lg:grid-cols-2">
       {/* Claude plan limits */}
       <div className={card}>
-        <h2 className="flex items-center gap-2 text-sm font-semibold"><Sparkles size={15} /> Claude plan limits</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="flex items-center gap-2 text-sm font-semibold"><Sparkles size={15} /> Claude plan limits</h2><ClaudeUsageRefreshButton /></div>
         <p className="mt-1 text-[11px] text-vscode-muted">Whole Claude account (app, web and Claude Code), not only Mosaic.</p>
         {limits ? <div className="mt-3 space-y-3">
           <LimitBar label="5-hour limit" window={limits.fiveHour} />
           <LimitBar label="Weekly limit" window={limits.sevenDay} />
-          <p className="text-[10px] text-vscode-muted">As of {formatAsOf(limits.observedAt)} · updates after each Mosaic AI request.</p>
-        </div> : <p className="mt-3 text-xs text-vscode-muted">Appears after Mosaic&apos;s first AI request.</p>}
+          <p className="text-[10px] text-vscode-muted">As of {formatAsOf(limits.observedAt)} · updates after each Mosaic AI request, or press Refresh.</p>
+        </div> : <p className="mt-3 text-xs text-vscode-muted">Appears after Mosaic&apos;s first AI request, or press Refresh.</p>}
       </div>
 
       {/* Groq transcription */}

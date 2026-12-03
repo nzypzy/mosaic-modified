@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld("mosaicDesktop", Object.freeze({
   openClaudeTerminal: (action) => ipcRenderer.invoke("mosaic:claude-open-terminal", action),
   signOutClaude: () => ipcRenderer.invoke("mosaic:claude-sign-out"),
   getClaudeUsage: () => ipcRenderer.invoke("mosaic:claude-usage"),
+  refreshClaudeUsage: () => ipcRenderer.invoke("mosaic:claude-usage-refresh"),
   onClaudeUsage: (listener) => {
     const handler = (_event, limits) => listener(limits);
     ipcRenderer.on("mosaic:claude-usage-updated", handler);

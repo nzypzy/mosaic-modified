@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ClaudeUsageRefreshButton } from "@/components/ClaudeUsageRefreshButton";
 import { formatAsOf, formatReset, usageLevel, useClaudeUsage, windowPercent, type UsageWindow } from "@/lib/claudeUsage";
 import { AlertTriangle, CheckCircle2, Download, LogIn, LogOut, RefreshCw, XCircle } from "lucide-react";
 
@@ -204,10 +205,10 @@ export function ClaudeConnectionSettings() {
     </div>
 
     {usage && (state === "connected" || state === "api") && <div className="mt-3 space-y-2 border border-vscode-border p-3">
-      <p className="text-[11px] font-semibold">Plan usage <span className="font-normal text-vscode-muted">· whole Claude account · as of {formatAsOf(usage.observedAt)}</span></p>
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[11px] font-semibold">Plan usage <span className="font-normal text-vscode-muted">· whole Claude account · as of {formatAsOf(usage.observedAt)}</span></p><ClaudeUsageRefreshButton /></div>
       <UsageBar label="5-hour limit" window={usage.fiveHour} />
       <UsageBar label="Weekly limit" window={usage.sevenDay} />
-      <p className="text-[10px] text-vscode-muted">Updates after each Mosaic AI request; Mosaic never spends usage just to check.</p>
+      <p className="text-[10px] text-vscode-muted">Updates after each Mosaic AI request. Refresh sends one tiny request (at most once a minute).</p>
     </div>}
 
     {showWaiting && <p className="mt-2 text-[11px] text-vscode-muted">{waiting === "install" ? "Installing in the other window… Come back here when it says Finished." : "Waiting for you to sign in in your browser… Come back here when you're done."}</p>}

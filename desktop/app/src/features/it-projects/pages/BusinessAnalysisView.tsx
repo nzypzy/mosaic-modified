@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Archive, ArrowLeft, ArrowUpRight, Bold, BookOpen, Check, Download, Eye, FilePlus2, FileText, FolderKanban, LayoutGrid, List, ListOrdered, LoaderCircle, MessageSquareMore, MoreHorizontal, Plus, Printer, RefreshCw, Save, Sparkles, Table2, Tags, Trash2, X } from "lucide-react";
 import { usePromptDialog } from "@/components/PromptDialog";
-import { BA_MIN_COLUMN_WIDTHS, PROJECT_TEMPLATES, createBAProject, DEFAULT_BA_COLUMN_WIDTHS, EMPTY_BA_STATE, nextRequirementId, normalizeBAState, requirementsFromNotes } from "@/features/it-projects/lib/business-analysis";
+import { BA_MIN_COLUMN_WIDTHS, PROJECT_TEMPLATES, createBAProject, isProjectTemplate, templateLabel, withTypeDefaults, DEFAULT_BA_COLUMN_WIDTHS, EMPTY_BA_STATE, nextRequirementId, normalizeBAState, requirementsFromNotes } from "@/features/it-projects/lib/business-analysis";
 import type { ArchivedMeeting } from "@/features/meetings/types/meeting";
-import type { BAProject, BARequirement, BARequirementTask, BAWorkspaceState, BADocument, RequirementCategory, MoscowPriority, VerificationStatus } from "@/features/it-projects/types/business-analysis";
+import type { BAProject, BAProjectTemplate, BARequirement, BARequirementTask, BAWorkspaceState, BADocument, RequirementCategory, MoscowPriority, VerificationStatus } from "@/features/it-projects/types/business-analysis";
+import { StatusBadge } from "@/features/it-projects/components/ProjectBrief";
 import { ITProjectSections } from "@/features/it-projects/components/ITProjectSections";
 import { useEchoAI } from "@/features/ask-echo/components/EchoAI";
 
@@ -21,6 +22,13 @@ const PRE_DOC_TEMPLATES = ["Project Charter", "Business Case", "Business Require
 const POST_DOC_TEMPLATES = ["Stakeholder Sign-Off Certificate", "Production Release Notes", "Post-Implementation Review"];
 const DOC_TEMPLATES = [...PRE_DOC_TEMPLATES, ...POST_DOC_TEMPLATES];
 const GENERAL_DOC_TEMPLATES = ["Project Charter", "Status Report", "Project Closure Report"];
+/** Type badge colours on the project list (translucent, so they work in light and dark). */
+const TYPE_BADGE: Record<BAProjectTemplate, string> = {
+  general: "border-slate-300 bg-slate-100 text-slate-700",
+  dev: "border-violet-500/50 bg-violet-500/10 text-violet-700",
+  procurement: "border-amber-500/50 bg-amber-500/10 text-amber-700",
+  governance: "border-teal-500/50 bg-teal-500/10 text-teal-700",
+};
 const categoryColor: Record<RequirementCategory, string> = {
   Functional: "bg-[#EEF4FA] text-[#003366]", "Non-Functional": "bg-[#F3F0F8] text-[#5B3A7A]",
   Technical: "bg-[#EAF5F7] text-[#176B78]", Compliance: "bg-[#FBF4E6] text-[#855A08]", Business: "bg-[#EDF5EF] text-[#356B43]",
@@ -280,7 +288,7 @@ async function renderGeneralXlsx(project: BAProject) {
 }
 
 async function renderXlsx(project: BAProject) {
-  if (project.template === "general") return renderGeneralXlsx(project);
+  if (project.template !== "dev") return renderGeneralXlsx(project);
   const { Workbook } = await import("exceljs");
   const workbook = new Workbook();
   const sheet = workbook.addWorksheet("RTM", { views: [{ state: "frozen", ySplit: 1 }] });
@@ -358,7 +366,7 @@ function generalTemplateContent(kind: string, project: BAProject) {
 }
 
 function templateContent(kind: string, project: BAProject) {
-  if (project.template === "general") return generalTemplateContent(kind, project);
+  if (project.template !== "dev") return generalTemplateContent(kind, project);
   const requirements = project.requirements.map((item) => `${item.id} (${item.priority}, ${item.category})\n${item.statement}${item.businessImpact ? `\nBusiness impact: ${item.businessImpact}` : ""}`).join("\n\n") || "No requirements have been recorded.";
   const phases = project.phases.map((phase) => `${phase.name}: ${phase.startDate || "Start date not set"} to ${phase.targetDate || "Target date not set"}`).join("\n");
   const sprint = project.sprintBacklog.map((item) => `${item.id}: ${item.taskName || "Untitled task"} (${item.status || "Status not set"})${item.blockers ? `\nBlockers: ${item.blockers}` : ""}`).join("\n") || "No sprint tasks have been recorded.";
@@ -374,6 +382,7 @@ export function BusinessAnalysisView({ userId, meetings: initialMeetings = [], o
   const { askWithChoice, dialog: promptDialog } = usePromptDialog();
   const [state, setState] = useState<BAWorkspaceState>(EMPTY_BA_STATE);
   const [activeId, setActiveId] = useState("");
+  const [typeFilter, setTypeFilter] = useState<"all" | BAProjectTemplate>("all");
   const [loading, setLoading] = useState(true);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
   const [loadError, setLoadError] = useState("");
@@ -519,7 +528,7 @@ export function BusinessAnalysisView({ userId, meetings: initialMeetings = [], o
   const addProject = async () => {
     const result = await askWithChoice({ title: "New IT project", label: "Project name", placeholder: "e.g. Laptop refresh 2027", confirmLabel: "Create project", choices: PROJECT_TEMPLATES, defaultChoice: "general" });
     if (!result?.value.trim()) return;
-    const next = createBAProject(result.value.trim(), result.choice === "dev" ? "dev" : "general");
+    const next = createBAProject(result.value.trim(), isProjectTemplate(result.choice) ? result.choice : "general");
     setState((current) => ({ ...current, projects: [...current.projects, next] }));
     setActiveId(next.id);
   };
@@ -860,16 +869,17 @@ export function BusinessAnalysisView({ userId, meetings: initialMeetings = [], o
       <div className="ba-no-print flex flex-wrap items-center gap-2">
         {!project && <button className={`${secondaryClass} min-h-8 bg-white px-2.5 py-1 text-[11px]`} onClick={addProject}><Plus size={14} />New project</button>}
         {project && <div ref={projectMenuRef} className="relative"><button ref={projectMenuButtonRef} type="button" aria-label="Project options" title="Project options" aria-haspopup="menu" aria-expanded={projectMenuOpen} className="inline-flex h-8 w-8 items-center justify-center border border-slate-300 bg-white text-[#003366] hover:border-[#003366] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C9A84C]" onClick={() => setProjectMenuOpen((open) => !open)}><MoreHorizontal aria-hidden="true" size={16} /></button>{projectMenuOpen && <div role="menu" aria-label={`${project.name} options`} className="absolute right-0 top-full z-30 mt-1 min-w-40 border border-slate-200 bg-white p-1 shadow-md"><button type="button" role="menuitem" className="flex min-h-8 w-full items-center gap-2 px-2 text-left text-xs text-[#9B3030] hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C9A84C]" onClick={() => { setProjectMenuOpen(false); setDeleteProjectError(""); setDeleteProjectOpen(true); }}><Trash2 aria-hidden="true" size={13} />Delete project</button></div>}</div>}
-        {project && <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#31577D]">Type<select aria-label="Project type" value={project.template} onChange={(event) => { const template = event.target.value === "dev" ? "dev" : "general"; updateProject((current) => ({ ...current, template })); setSelectedTemplate((current) => (template === "general" ? GENERAL_DOC_TEMPLATES : DOC_TEMPLATES).includes(current) ? current : "Project Charter"); }} className="min-h-8 border border-slate-300 bg-white px-2 text-[11px] text-[#003366]">{PROJECT_TEMPLATES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>}
+        {project && <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#31577D]">Type<select aria-label="Project type" value={project.template} onChange={(event) => { const template = isProjectTemplate(event.target.value) ? event.target.value : "general"; updateProject((current) => withTypeDefaults(current, template)); setSelectedTemplate((current) => (template !== "dev" ? GENERAL_DOC_TEMPLATES : DOC_TEMPLATES).includes(current) ? current : "Project Charter"); }} className="min-h-8 border border-slate-300 bg-white px-2 text-[11px] text-[#003366]">{PROJECT_TEMPLATES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>}
         {saveState !== "saved" && <span className="mr-1 text-xs text-slate-700" role="status">{saveState === "saving" ? "Saving" : "Save failed"}</span>}
         <button className={`${secondaryClass} min-h-8 bg-white px-2.5 py-1 text-[11px]`} onClick={saveNow}><Save size={14} />Save</button>
       </div>
     </header>
 
-    {!project ? state.projects.length === 0 ? <section className="border border-dashed border-slate-300 bg-white px-5 py-12 text-center"><FolderKanban aria-hidden="true" className="mx-auto h-6 w-6 text-[#31577D]" /><h2 className="mt-3 text-base font-semibold text-[#003366]">Create your first IT project</h2><p className="mx-auto mt-1 max-w-md text-sm text-slate-600">Track its timeline, backlogs, architecture, process, and release plan in one workspace.</p></section> : <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {state.projects.map((item) => <button key={item.id} type="button" onClick={() => setActiveId(item.id)} className="group min-h-40 border border-slate-200 bg-white p-4 text-left transition-colors hover:border-[#C9A84C] hover:bg-[#FFFCFB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#003366]"><span className="flex h-full flex-col"><span className="flex items-start justify-between gap-3"><span className="flex h-9 w-9 items-center justify-center border border-[#C9A84C]/60 bg-[#FBF7E9] text-[#003366]"><FolderKanban aria-hidden="true" className="h-4 w-4" /></span><ArrowUpRight aria-hidden="true" className="h-4 w-4 text-slate-400 transition-colors group-hover:text-[#003366]" /></span><span className="mt-4 text-base font-semibold text-[#003366]">{item.name}</span><span className="mt-1 text-xs text-slate-500">{item.template === "general" ? `${item.generalTasks.length} task${item.generalTasks.length === 1 ? "" : "s"}` : `${item.requirements.length} feature${item.requirements.length === 1 ? "" : "s"} · ${item.sprintBacklog.length} sprint tasks`} · {item.documents.length} report{item.documents.length === 1 ? "" : "s"}</span><span className="mt-2 inline-flex w-fit border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#31577D]">{item.template === "general" ? "General" : "Development"}</span><span className="mt-auto pt-4 text-[10px] font-semibold uppercase tracking-wide text-[#31577D]">Open project</span></span></button>)}
+    {!project ? state.projects.length === 0 ? <section className="border border-dashed border-slate-300 bg-white px-5 py-12 text-center"><FolderKanban aria-hidden="true" className="mx-auto h-6 w-6 text-[#31577D]" /><h2 className="mt-3 text-base font-semibold text-[#003366]">Create your first IT project</h2><p className="mx-auto mt-1 max-w-md text-sm text-slate-600">Track its timeline, backlogs, architecture, process, and release plan in one workspace.</p></section> : <section className="space-y-3"><div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by type">{[{ value: "all", label: "All" }, ...PROJECT_TEMPLATES].map((option) => { const count = option.value === "all" ? state.projects.length : state.projects.filter((item) => item.template === option.value).length; return <button key={option.value} type="button" aria-pressed={typeFilter === option.value} onClick={() => setTypeFilter(option.value as typeof typeFilter)} className={`min-h-8 border px-2.5 text-[11px] font-semibold ${typeFilter === option.value ? "border-[#003366] bg-[#003366] text-white" : "border-slate-300 bg-white text-[#003366] hover:bg-slate-50"}`}>{option.label} <span className="opacity-70">{count}</span></button>; })}</div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {state.projects.filter((item) => typeFilter === "all" || item.template === typeFilter).map((item) => <button key={item.id} type="button" onClick={() => setActiveId(item.id)} className="group min-h-40 border border-slate-200 bg-white p-4 text-left transition-colors hover:border-[#C9A84C] hover:bg-[#FFFCFB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#003366]"><span className="flex h-full flex-col"><span className="flex items-start justify-between gap-3"><span className="flex h-9 w-9 items-center justify-center border border-[#C9A84C]/60 bg-[#FBF7E9] text-[#003366]"><FolderKanban aria-hidden="true" className="h-4 w-4" /></span><ArrowUpRight aria-hidden="true" className="h-4 w-4 text-slate-400 transition-colors group-hover:text-[#003366]" /></span><span className="mt-4 text-base font-semibold text-[#003366]">{item.name}</span><span className="mt-1 text-xs text-slate-500">{item.template !== "dev" ? `${item.generalTasks.length} task${item.generalTasks.length === 1 ? "" : "s"}` : `${item.requirements.length} feature${item.requirements.length === 1 ? "" : "s"} · ${item.sprintBacklog.length} sprint tasks`} · {item.updates.length} update{item.updates.length === 1 ? "" : "s"}</span>{item.brief.objective && <span className="mt-1 line-clamp-2 text-xs text-slate-600">{item.brief.objective}</span>}<span className="mt-2 flex flex-wrap gap-1.5"><span className={`inline-flex w-fit border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${TYPE_BADGE[item.template]}`}>{templateLabel(item.template)}</span><StatusBadge status={item.brief.status} /></span><span className="mt-auto pt-4 text-[10px] font-semibold uppercase tracking-wide text-[#31577D]">Open project</span></span></button>)}
+      </div>{state.projects.length > 0 && !state.projects.some((item) => typeFilter === "all" || item.template === typeFilter) && <p className="border border-dashed border-slate-300 bg-white px-4 py-6 text-center text-xs text-slate-500">No {templateLabel(typeFilter as BAProjectTemplate)} projects yet.</p>}
     </section> : <>
-      <ITProjectSections project={project} updateProject={updateProject} updateRequirement={updateRequirement} addRequirement={addRequirement} onRequestDeleteRequirement={requestDeleteRequirement} onViewRequirement={setDetailRequirementId} reports={reportsContent} tableColumnWidths={state.tableColumnWidths} resizeColumn={resizeColumn} filterCategory={filterCategory} filterPriority={filterPriority} onFilterCategoryChange={setFilterCategory} onFilterPriorityChange={setFilterPriority} renderRequirementCard={(requirement, headerContent) => <RequirementCard
+      <ITProjectSections runStructured={runStructured} project={project} updateProject={updateProject} updateRequirement={updateRequirement} addRequirement={addRequirement} onRequestDeleteRequirement={requestDeleteRequirement} onViewRequirement={setDetailRequirementId} reports={reportsContent} tableColumnWidths={state.tableColumnWidths} resizeColumn={resizeColumn} filterCategory={filterCategory} filterPriority={filterPriority} onFilterCategoryChange={setFilterCategory} onFilterPriorityChange={setFilterPriority} renderRequirementCard={(requirement, headerContent) => <RequirementCard
         requirement={requirement} headerContent={headerContent} onUpdate={updateRequirement} onRequestDelete={requestDeleteRequirement}
         onGenerateRequirement={generateRequirement} onGrillRequirement={startRequirementGrill} onGenerateStory={generateStory}
         onGenerateTestCase={generateTestCase} onGenerateAcceptanceCriteria={generateAcceptanceCriteria} onGenerateBusinessImpact={generateBusinessImpact}

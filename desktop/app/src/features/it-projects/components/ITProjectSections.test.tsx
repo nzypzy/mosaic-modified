@@ -33,14 +33,14 @@ const tabNames = () => screen.getAllByRole("tab").map((tab) => tab.textContent);
 describe("IT project sections by project type", () => {
   it("General projects show Overview, Tasks and Reports with the general timeline", () => {
     render(<Harness template="general" />);
-    expect(tabNames()).toEqual(["Overview", "Tasks", "Reports"]);
+    expect(tabNames()).toEqual(["Overview", "Updates", "Tasks", "Reports"]);
     expect(screen.getByText("Initiation")).toBeDefined();
     expect(screen.queryByText("Discovery & Elicitation")).toBeNull();
   });
 
   it("Development projects keep the full delivery layout", () => {
     render(<Harness template="dev" />);
-    expect(tabNames()).toEqual(["Dashboard", "Product Backlog", "Sprint Backlog", "RTM", "System Design and Architecture", "End to End Process", "Deployment", "Reports"]);
+    expect(tabNames()).toEqual(["Dashboard", "Updates", "Product Backlog", "Sprint Backlog", "RTM", "System Design and Architecture", "End to End Process", "Deployment", "Reports"]);
     expect(screen.getByText("Discovery & Elicitation")).toBeDefined();
   });
 

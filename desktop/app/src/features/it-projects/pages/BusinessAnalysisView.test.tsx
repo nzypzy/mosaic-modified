@@ -63,7 +63,7 @@ describe("IT Projects workspace", () => {
   it("shows the eight requested sections and the Reports tab", async () => {
     const tablist = within(await openProject());
     expect(tablist.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Dashboard", "Product Backlog", "Sprint Backlog", "RTM", "System Design and Architecture", "End to End Process", "Deployment", "Reports",
+      "Dashboard", "Updates", "Product Backlog", "Sprint Backlog", "RTM", "System Design and Architecture", "End to End Process", "Deployment", "Reports",
     ]);
     expect(screen.getByRole("heading", { name: "Project timeline" })).toBeTruthy();
   });
@@ -71,13 +71,13 @@ describe("IT Projects workspace", () => {
   it("switches an existing project to General and back without losing its data", async () => {
     const tablist = within(await openProject());
     fireEvent.change(screen.getByLabelText("Project type"), { target: { value: "general" } });
-    expect(tablist.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Overview", "Tasks", "Reports"]);
+    expect(tablist.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Overview", "Updates", "Tasks", "Reports"]);
     expect(screen.getByText("Initiation")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect((savedState as { projects: Array<{ template: string; requirements: unknown[] }> }).projects[0].template).toBe("general"));
     expect((savedState as { projects: Array<{ requirements: unknown[] }> }).projects[0].requirements).toHaveLength(1);
     fireEvent.change(screen.getByLabelText("Project type"), { target: { value: "dev" } });
-    expect(tablist.getAllByRole("tab")[1].textContent).toBe("Product Backlog");
+    expect(tablist.getAllByRole("tab")[2].textContent).toBe("Product Backlog");
   });
 
   it("keeps a useful list and card view available across all eight sections", async () => {

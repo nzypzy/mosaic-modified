@@ -1045,6 +1045,18 @@ function registerCodexBridge() {
     if (!isTrustedSender(event)) throw new Error("Claude is only available inside Mosaic.");
     return readClaudeUsage();
   });
+  // Refresh: Claude Code reports usage only with a request, so send the smallest one (Haiku, one word).
+  // Shared while running and limited to once a minute so it can't be spammed.
+  let usageRefresh = null;
+  let usageRefreshAt = 0;
+  ipcMain.handle("mosaic:claude-usage-refresh", async (event) => {
+    if (!isTrustedSender(event)) throw new Error("Claude is only available inside Mosaic.");
+    if (!usageRefresh && Date.now() - usageRefreshAt < 60_000) return readClaudeUsage();
+    usageRefresh ||= getCodexServer().runOnce("Reply with the single word OK.", "haiku", { timeoutMs: 60_000, feature: "Usage check" })
+      .finally(() => { usageRefresh = null; usageRefreshAt = Date.now(); });
+    await usageRefresh;
+    return readClaudeUsage();
+  });
   ipcMain.handle("mosaic:usage-log", (event) => {
     if (!isTrustedSender(event)) throw new Error("Usage is only available inside Mosaic.");
     return readUsageLog();

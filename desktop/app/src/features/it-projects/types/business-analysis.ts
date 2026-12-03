@@ -55,8 +55,44 @@ export interface BADocument {
   updatedAt: string;
 }
 
-/** General: a lighter project (overview, tasks, reports). Dev: the software-delivery layout. */
-export type BAProjectTemplate = "general" | "dev";
+/**
+ * Project type. General, Procurement and IT Governance share the lighter layout (overview, timeline,
+ * updates, tasks, reports) with their own phases and detail fields; IT Development keeps the delivery layout.
+ */
+export type BAProjectTemplate = "general" | "dev" | "procurement" | "governance";
+
+export type BAProjectStatus = "Not started" | "On track" | "At risk" | "Off track" | "On hold" | "Done";
+
+/** Core facts every project has (the project brief / charter). */
+export interface BABrief {
+  objective: string;
+  scope: string;
+  outOfScope: string;
+  owner: string;
+  sponsor: string;
+  startDate: string;
+  targetDate: string;
+  priority: "" | "High" | "Medium" | "Low";
+  status: BAProjectStatus;
+}
+
+/** A project-specific detail, e.g. "PO number" or "Framework / standard". */
+export interface BADetail {
+  id: string;
+  label: string;
+  value: string;
+}
+
+/** A dated status update: done since last time, next steps, blockers, overall status. */
+export interface BAUpdate {
+  id: string;
+  date: string;
+  status: BAProjectStatus;
+  done: string;
+  next: string;
+  blockers: string;
+  createdAt: string;
+}
 
 export interface BAProject {
   id: string;
@@ -73,6 +109,11 @@ export interface BAProject {
   /** General-project tasks / action items and timeline (kept when switching type). */
   generalTasks: BAWorkItem[];
   generalPhases: BAPhase[];
+  procurementPhases: BAPhase[];
+  governancePhases: BAPhase[];
+  brief: BABrief;
+  details: BADetail[];
+  updates: BAUpdate[];
   documents: BADocument[];
   createdAt: string;
   updatedAt: string;

@@ -8,6 +8,7 @@ export type ClaudeUsage = { status: string; limitType: string | null; fiveHour: 
 
 type Bridge = {
   getClaudeUsage?: () => Promise<ClaudeUsage | null>;
+  refreshClaudeUsage?: () => Promise<ClaudeUsage | null>;
   onClaudeUsage?: (listener: (usage: ClaudeUsage) => void) => () => void;
 };
 
@@ -60,7 +61,7 @@ export function usageLabel(usage: ClaudeUsage, now = Date.now()) {
   return [part("5h", usage.fiveHour), part("week", usage.sevenDay)].filter(Boolean).join(" · ");
 }
 
-/** The latest reading; updates after each Mosaic AI request. No extra Claude requests are made. */
+/** The latest reading; updates after each Mosaic AI request or a Refresh (see refreshClaudeUsage). */
 export function useClaudeUsage() {
   const [usage, setUsage] = useState<ClaudeUsage | null>(null);
   const [, setTick] = useState(0);
@@ -74,4 +75,12 @@ export function useClaudeUsage() {
     return () => { active = false; unsubscribe?.(); window.clearInterval(timer); };
   }, []);
   return usage;
+}
+
+
+/** Asks Claude Code for a fresh reading (one tiny Haiku request; at most once a minute). */
+export async function refreshClaudeUsage() {
+  const desktop = bridge();
+  if (!desktop?.refreshClaudeUsage) throw new Error("Refresh works in the desktop app only.");
+  return desktop.refreshClaudeUsage();
 }
