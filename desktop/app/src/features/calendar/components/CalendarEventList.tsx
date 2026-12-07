@@ -10,6 +10,7 @@ const TYPE_DOT: Record<CalendarEvent["type"], string> = {
   deadline: "bg-red-500",
   routine: "bg-emerald-500",
   "follow-up": "bg-amber-500",
+  holiday: "bg-pink-500",
   other: "bg-slate-400",
 };
 

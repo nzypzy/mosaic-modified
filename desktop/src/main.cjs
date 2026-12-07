@@ -3,7 +3,7 @@ const { autoUpdater } = require("electron-updater");
 const fs = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
-const { createHash } = require("node:crypto");
+const { createHash, randomBytes } = require("node:crypto");
 const { startLocalAppServer } = require("./local-app-server.cjs");
 const { ClaudeCliServer, findClaudeExecutable, openClaudeTerminal } = require("./claude-cli-server.cjs");
 const { syncWorkspace } = require("./workspace-sync.cjs");
@@ -27,6 +27,16 @@ let eventReminders;
 let backupTimer;
 let dailyBackupInProgress = false;
 const APP_PARTITION = developmentRun ? "persist:mosaic-local-first-dev" : "persist:mosaic-local-first";
+// New each launch. The local API (app/src/proxy.ts) only answers requests carrying it: the Mosaic window
+// (added below with webRequest) and this process (localApiFetch). Other programs on the PC do not have it.
+const LOCAL_ACCESS_TOKEN = randomBytes(32).toString("hex");
+const LOCAL_TOKEN_HEADER = "x-mosaic-local-token";
+
+/** fetch() to Mosaic's local API from the main process. */
+function localApiFetch(route, init = {}) {
+  if (!APP_ORIGIN) throw new Error("The local Mosaic API is unavailable.");
+  return fetch(new URL(route, APP_ORIGIN), { ...init, headers: { ...(init.headers || {}), [LOCAL_TOKEN_HEADER]: LOCAL_ACCESS_TOKEN } });
+}
 let mainWindow;
 let mainWindowWasShown = false;
 let reminderWindow;
@@ -41,7 +51,7 @@ let workspaceSyncInterval;
 let workspaceSyncInProgress = false;
 let workspaceSyncState = { status: "idle", uploaded: 0, downloaded: 0, deleted: 0, syncedAt: null, error: null };
 const updateState = { status: "idle", currentVersion: app.getVersion(), version: null, percent: 0, releaseNotes: null, error: null };
-let settings = { startWithWindows: false, closeToTrayNoticeShown: false, mediaPermissionGranted: false, codexWorkspaceDirectory: null, workspaceParentDirectory: null, devWorkspaceDirectory: null, supabaseUrl: "", encryptedSupabaseKey: null, encryptedApiKeys: {}, encryptedGroqTranscriptionKeys: [], encryptedClickUpToken: null, clickUpLists: [], clickUpNotifyScope: "mine", themePreference: "dark", eventReminders: normalizeReminderSettings({}) };
+let settings = { startWithWindows: false, closeToTrayNoticeShown: false, mediaPermissionGranted: false, codexWorkspaceDirectory: null, workspaceParentDirectory: null, devWorkspaceDirectory: null, supabaseUrl: "", encryptedSupabaseKey: null, encryptedGroqTranscriptionKeys: [], encryptedClickUpToken: null, clickUpLists: [], clickUpNotifyScope: "mine", themePreference: "dark", eventReminders: normalizeReminderSettings({}) };
 let displayCaptureSequence = 0;
 const pendingDisplayCaptures = new Map();
 
@@ -161,9 +171,9 @@ if (!app.requestSingleInstanceLock()) {
       dataDirectory: workspaceDirectory,
       internalDataDirectory: path.join(app.getPath("userData"), "data"),
       recordingsDirectory: path.join(workspaceDirectory, "Notetaker", "Recordings"),
-      apiKeys: decryptApiKeys(settings.encryptedApiKeys),
       transcriptionKeys: decryptGroqTranscriptionKeys(),
       development: developmentRun,
+      accessToken: LOCAL_ACCESS_TOKEN,
     };
 
     try {
@@ -241,7 +251,6 @@ function readSettings() {
         ? path.resolve(saved.devWorkspaceDirectory) : null,
       supabaseUrl: typeof saved.supabaseUrl === "string" ? saved.supabaseUrl : "",
       encryptedSupabaseKey: typeof saved.encryptedSupabaseKey === "string" ? saved.encryptedSupabaseKey : null,
-      encryptedApiKeys: saved.encryptedApiKeys && typeof saved.encryptedApiKeys === "object" && !Array.isArray(saved.encryptedApiKeys) ? saved.encryptedApiKeys : {},
       encryptedGroqTranscriptionKeys: Array.isArray(saved.encryptedGroqTranscriptionKeys) ? saved.encryptedGroqTranscriptionKeys.filter((value) => typeof value === "string") : [],
       encryptedClickUpToken: typeof saved.encryptedClickUpToken === "string" ? saved.encryptedClickUpToken : null,
       clickUpLists: Array.isArray(saved.clickUpLists)
@@ -292,20 +301,14 @@ function decryptValue(value) {
   catch { return ""; }
 }
 
-function decryptApiKeys(encrypted = settings.encryptedApiKeys) {
-  return Object.fromEntries(Object.entries(encrypted || {}).map(([provider, value]) => [provider, decryptValue(value)]).filter(([, value]) => value));
-}
-
 function decryptGroqTranscriptionKeys() {
   return settings.encryptedGroqTranscriptionKeys.map(decryptValue).filter(Boolean);
 }
 
 function publicWorkspaceSettings() {
-  const apiKeys = decryptApiKeys();
   return {
     directory: workspaceDirectory(),
     supabaseConfigured: Boolean(settings.supabaseUrl && decryptValue(settings.encryptedSupabaseKey)),
-    apiKeys: Object.fromEntries(["deepseek", "openai", "openrouter", "gemini"].map((provider) => [provider, Boolean(apiKeys[provider])])),
     groqTranscriptionKeyCount: decryptGroqTranscriptionKeys().length,
     codexWorkspaceDirectory: settings.codexWorkspaceDirectory,
     sync: { ...workspaceSyncState },
@@ -426,14 +429,6 @@ function registerWorkspaceBridge() {
     return shell.openPath(workspaceDirectory());
   });
 
-  ipcMain.handle("mosaic:open-credential-manager", (event) => {
-    if (!trustedAppSender(event)) throw new Error("Settings are only available inside Mosaic.");
-    const { spawn } = require("node:child_process");
-    const child = spawn("control.exe", ["/name", "Microsoft.CredentialManager"], { windowsHide: true, stdio: "ignore" });
-    child.once("error", (error) => console.error("Could not open Credential Manager:", error));
-    return true;
-  });
-
   ipcMain.handle("mosaic:supabase-config", (event, config) => {
     if (!trustedAppSender(event)) throw new Error("Supabase settings are only available inside Mosaic.");
     if (!config || typeof config.url !== "string" || !/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(config.url.trim())) throw new Error("Enter a valid Supabase project URL.");
@@ -444,23 +439,6 @@ function registerWorkspaceBridge() {
     saveSettings();
     scheduleWorkspaceSync(0);
     return { configured: true };
-  });
-
-  ipcMain.handle("mosaic:api-key-save", async (event, provider, key) => {
-    if (!trustedAppSender(event)) throw new Error("AI settings are only available inside Mosaic.");
-    const allowed = new Set(["deepseek", "openai", "openrouter", "gemini"]);
-    if (!allowed.has(provider) || typeof key !== "string" || key.trim().length > 500) throw new Error("Enter a valid AI provider key.");
-    if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows secure storage is unavailable on this device.");
-    settings.encryptedApiKeys ||= {};
-    if (key.trim()) settings.encryptedApiKeys[provider] = safeStorage.encryptString(key.trim()).toString("base64");
-    else delete settings.encryptedApiKeys[provider];
-    saveSettings();
-    localAppOptions.apiKeys = decryptApiKeys();
-    await localAppServer?.stop();
-    localAppServer = await startLocalAppServer(localAppOptions);
-    APP_ORIGIN = new URL(localAppServer.url).origin;
-    await mainWindow.loadURL(localAppServer.url);
-    return publicWorkspaceSettings();
   });
 
   ipcMain.handle("mosaic:groq-transcription-import", async (event) => {
@@ -503,6 +481,11 @@ function isAppOrigin(value) {
 
 function setPermissionPolicy() {
   const mosaicSession = session.fromPartition(APP_PARTITION);
+  // The Mosaic window's requests to its own local server carry the per-launch secret.
+  mosaicSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    if (APP_ORIGIN && isAppOrigin(details.url)) callback({ requestHeaders: { ...details.requestHeaders, [LOCAL_TOKEN_HEADER]: LOCAL_ACCESS_TOKEN } });
+    else callback({ requestHeaders: details.requestHeaders });
+  });
   mosaicSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
     const isTrustedFrame = webContents && webContents.getURL() && isAppOrigin(webContents.getURL());
     if (!isTrustedFrame || !requestingOrigin || !isAppOrigin(requestingOrigin)) return false;
@@ -945,7 +928,7 @@ function registerReminderBridge() {
     if (!taskId || !/^\d{4}-\d{2}-\d{2}$/.test(notebookDate) || typeof input?.completed !== "boolean") throw new Error("A valid task update is required.");
     const now = new Date();
     const completedDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    const response = await fetch(new URL("/api/my-day", APP_ORIGIN), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", taskId, date: notebookDate, completed: input.completed, completedDate: input.completed ? completedDate : null, status: input.completed ? "complete" : "to do" }) });
+    const response = await localApiFetch("/api/my-day", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", taskId, date: notebookDate, completed: input.completed, completedDate: input.completed ? completedDate : null, status: input.completed ? "complete" : "to do" }) });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || "Task could not be updated.");
     return { success: true };
@@ -953,7 +936,7 @@ function registerReminderBridge() {
   ipcMain.handle("mosaic:reminder-task-reorder", async (event, taskIds) => {
     if (!reminderTaskRequest(event) || !APP_ORIGIN) throw new Error("Reminder task ordering is unavailable.");
     if (!Array.isArray(taskIds) || taskIds.length > 500 || taskIds.some((id) => typeof id !== "string")) throw new Error("A valid task order is required.");
-    const response = await fetch(new URL("/api/my-day", APP_ORIGIN), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reorder", taskIds }) });
+    const response = await localApiFetch("/api/my-day", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reorder", taskIds }) });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || "Task order could not be saved.");
     return body;
@@ -1183,7 +1166,7 @@ function registerCodexBridge() {
     const title = typeof action.title === "string" ? action.title.trim() : "";
     const api = async (route, init = {}) => {
       if (!APP_ORIGIN) throw new Error("The local Mosaic API is unavailable.");
-      const response = await fetch(new URL(route, APP_ORIGIN), { ...init, headers: { "Content-Type": "application/json", ...(init.headers || {}) } });
+      const response = await localApiFetch(route, { ...init, headers: { "Content-Type": "application/json", ...(init.headers || {}) } });
       const body = await response.json().catch(() => ({}));
       if (!response.ok || body.error) throw new Error(body.error || "The created item could not be undone.");
       return body;
@@ -1580,7 +1563,7 @@ async function prepareReminderWindow() {
   let tasks = settings.reminder.tasks || [];
   if (APP_ORIGIN) {
     try {
-      const response = await fetch(new URL("/api/my-day?reminders=1", APP_ORIGIN), { cache: "no-store" });
+      const response = await localApiFetch("/api/my-day?reminders=1", { cache: "no-store" });
       if (!response.ok) throw new Error(`Reminder task refresh returned ${response.status}.`);
       const payload = await response.json();
       tasks = normalizeReminderTasks(payload.tasks);

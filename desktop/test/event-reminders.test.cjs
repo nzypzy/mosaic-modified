@@ -24,6 +24,7 @@ test("reminder rules by type", () => {
   assert.deepEqual(slots(event({ type: "deadline" })), [["3-days", at("2026-12-07", "09:00")], ["1-day", at("2026-12-09", "09:00")], ["morning", at("2026-12-10", "08:00")]]);
   assert.deepEqual(slots(event({ type: "routine", allDay: false, startTime: "10:30" })), [["time", at("2026-12-10", "10:30")], ["end-of-day", at("2026-12-10", "17:00")]]);
   assert.deepEqual(slots(event({ type: "follow-up" })), [["once", at("2026-12-10", "09:00")]]);
+  assert.deepEqual(slots(event({ type: "holiday" })), [["day-before", at("2026-12-09", "09:00")]]);
   assert.deepEqual(slots(event({ rrule: "FREQ=WEEKLY" })), [["2-days", at("2026-12-08", "09:00")], ["morning", at("2026-12-10", "08:00")]]);
   assert.deepEqual(slots(event({ allDay: false, startTime: "09:00" })), [["15-min", at("2026-12-10", "08:45")]]);
 });

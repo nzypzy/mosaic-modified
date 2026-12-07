@@ -27,32 +27,6 @@ export function setStoredOpenAiKey(key: string) {
   }
 }
 
-export function getStoredOpenRouterKey(): string {
-  if (typeof window !== "undefined") {
-    return localStorage.getItem("project_echo_openrouter_key") || "";
-  }
-  return "";
-}
-
-export function setStoredOpenRouterKey(key: string) {
-  if (typeof window !== "undefined") {
-    localStorage.setItem("project_echo_openrouter_key", key.trim());
-  }
-}
-
-export function getStoredGeminiKey(): string {
-  if (typeof window !== "undefined") {
-    return localStorage.getItem("project_echo_gemini_key") || "";
-  }
-  return "";
-}
-
-export function setStoredGeminiKey(key: string) {
-  if (typeof window !== "undefined") {
-    localStorage.setItem("project_echo_gemini_key", key.trim());
-  }
-}
-
 export function getStoredClickUpToken(): string {
   if (typeof window !== "undefined") {
     return localStorage.getItem("project_echo_clickup_token") || "";
@@ -105,12 +79,6 @@ function getAudioApiHeaders(): Record<string, string> {
 
   const storedOpenAi = getStoredOpenAiKey();
   if (storedOpenAi) headers["x-openai-api-key"] = storedOpenAi;
-
-  const storedOpenRouter = getStoredOpenRouterKey();
-  if (storedOpenRouter) headers["x-openrouter-api-key"] = storedOpenRouter;
-
-  const storedGemini = getStoredGeminiKey();
-  if (storedGemini) headers["x-gemini-api-key"] = storedGemini;
 
   return headers;
 }
@@ -168,7 +136,7 @@ export async function processSource(
       );
 
       onProgress?.("Extracting structured meeting metadata...");
-      // Send assembled text to extract metadata with DeepSeek/AI
+      // Send assembled text to extract metadata with Claude
       const metaRes = await processSource({ text: pipelineResult.transcript }, onProgress, signal);
 
       return {

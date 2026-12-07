@@ -48,7 +48,7 @@ import { EmailMeetingModal } from "@/features/meetings/components/EmailMeetingMo
 import { MoveMeetingModal } from "@/features/meetings/components/MoveMeetingModal";
 import { ScheduleMeetingModal } from "@/features/meetings/components/ScheduleMeetingModal";
 import { DiscoverTopicsModal } from "@/features/meetings/components/DiscoverTopicsModal";
-import type { DiscoveredTopicItem } from "@/app/api/discover-topics/route";
+import type { DiscoveredTopicItem } from "@/features/meetings/lib/discoveredTopics";
 import { formatEchoDate } from "@/lib/dateUtils";
 
 const VENUE_OPTIONS = [

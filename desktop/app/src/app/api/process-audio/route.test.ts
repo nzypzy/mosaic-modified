@@ -26,7 +26,7 @@ describe("botless transcription routing", () => {
     vi.resetModules();
   });
 
-  it("uses Groq Whisper before paid providers", async () => {
+  it("uses Groq Whisper and never a paid provider, even when one is configured", async () => {
     vi.stubEnv("GROQ_API_KEY", "groq-key");
     vi.stubEnv("OPENROUTER_API_KEY", "openrouter-key");
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ text: "Hello team" }), { status: 200 }));
@@ -72,10 +72,9 @@ describe("botless transcription routing", () => {
     ]);
   });
 
-  it("fails over to secondary Groq key on 429 without touching OpenRouter", async () => {
+  it("fails over to secondary Groq key on 429", async () => {
     vi.stubEnv("GROQ_API_KEY", "key-alpha");
     vi.stubEnv("GROQ_API_KEY_2", "key-beta");
-    vi.stubEnv("OPENROUTER_API_KEY", "openrouter-key");
 
     const fetchMock = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: "Rate limit" } }), { status: 429, headers: { "retry-after": "30" } }))
@@ -91,21 +90,18 @@ describe("botless transcription routing", () => {
     expect((fetchMock.mock.calls[1][1] as RequestInit)?.headers).toEqual({ Authorization: "Bearer key-beta" });
   });
 
-  it("honors Groq rate limiting across all keys and falls back to OpenRouter", async () => {
+  it("reports an error when every Groq key is rate limited (no paid fallback)", async () => {
     vi.stubEnv("GROQ_API_KEY", "groq-key");
     vi.stubEnv("OPENROUTER_API_KEY", "openrouter-key");
     const fetchMock = vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: "Rate limited" } }), { status: 429, headers: { "retry-after": "30" } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ text: "Fallback transcript" }), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: "Rate limited" } }), { status: 429, headers: { "retry-after": "30" } }));
     const { POST } = await import("./route");
 
     const response = await POST(chunkRequest());
 
-    expect(await response.json()).toMatchObject({ transcript: "Fallback transcript", provider: "openrouter" });
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "https://api.groq.com/openai/v1/audio/transcriptions",
-      "https://openrouter.ai/api/v1/audio/transcriptions",
-    ]);
+    expect(response.status).toBe(500);
+    expect((await response.json()).error).toContain("Groq");
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["https://api.groq.com/openai/v1/audio/transcriptions"]);
   });
 
   it("records Groq pool performance metadata in telemetry", async () => {

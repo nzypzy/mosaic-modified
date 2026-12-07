@@ -7,7 +7,7 @@ const path = require("node:path");
 const HOST = "127.0.0.1";
 const START_TIMEOUT_MS = 90_000;
 
-async function startLocalAppServer({ appPath, runtimePath, dataDirectory, recordingsDirectory, internalDataDirectory, apiKeys, transcriptionKeys = [], development = false }) {
+async function startLocalAppServer({ appPath, runtimePath, dataDirectory, recordingsDirectory, internalDataDirectory, transcriptionKeys = [], development = false, accessToken = "" }) {
   const nextCli = path.join(appPath, "node_modules", "next", "dist", "bin", "next");
   const port = await getAvailablePort();
   const url = `http://${HOST}:${port}/`;
@@ -31,19 +31,10 @@ async function startLocalAppServer({ appPath, runtimePath, dataDirectory, record
     PORT: String(port),
     GROQ_TRANSCRIPTION_API_KEYS_JSON: JSON.stringify(Array.isArray(transcriptionKeys) ? transcriptionKeys : []),
   };
+  // Per-launch secret: the local API (app/src/proxy.ts) only answers requests that carry it.
+  if (typeof accessToken === "string" && accessToken) env.MOSAIC_LOCAL_ACCESS_TOKEN = accessToken;
   if (developmentDistDir) env.MOSAIC_NEXT_DIST_DIR = developmentDistDir;
   if (developmentTsconfig) env.MOSAIC_NEXT_TSCONFIG_PATH = developmentTsconfig;
-
-  const apiKeyEnvironment = {
-    DEEPSEEK_API_KEY: "deepseek",
-    OPENAI_API_KEY: "openai",
-    OPENROUTER_API_KEY: "openrouter",
-    GEMINI_API_KEY: "gemini",
-  };
-  for (const [name, provider] of Object.entries(apiKeyEnvironment)) {
-    const value = apiKeys?.[provider];
-    if (typeof value === "string" && value) env[name] = value;
-  }
 
   // Pass OS paths only. Do not inherit API keys from the desktop launch environment.
   for (const name of ["PATH", "SystemRoot", "TEMP", "TMP", "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA"]) {

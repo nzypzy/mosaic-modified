@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { CalendarPlus, Copy, Lightbulb, LoaderCircle, Wand2, X } from "lucide-react";
+import { CalendarPlus, Copy, FolderInput, Lightbulb, LoaderCircle, Wand2, X } from "lucide-react";
+import { SendToProject } from "./SendToProject";
 import { EventModal, type EventDraft } from "@/features/calendar/components/EventModal";
 import { announceCalendarChange } from "@/features/calendar/hooks/useCalendarEvents";
 import { localToday } from "@/features/calendar/lib/events";
@@ -39,6 +40,7 @@ export function NoteAiTools({ noteDate, readNote, runStructured, disabled, onApp
   const [panel, setPanel] = useState<Panel>(null);
   const [draft, setDraft] = useState<EventDraft | null>(null);
   const [notice, setNotice] = useState("");
+  const [sending, setSending] = useState<string | null>(null);
   const selection = useRef("");
 
   // Remember a selection inside the note before the button takes focus.
@@ -87,6 +89,7 @@ export function NoteAiTools({ noteDate, readNote, runStructured, disabled, onApp
       <button type="button" className={tool} disabled={busy} onMouseDown={rememberSelection} onClick={() => void addToCalendar()} title="Create a calendar event from the note (or the selected text)"><CalendarPlus size={12} /> Add to calendar</button>
       <button type="button" className={tool} disabled={busy} onMouseDown={rememberSelection} onClick={() => void polish()} title="Fix grammar, spelling and structure"><Wand2 size={12} /> Polish</button>
       <button type="button" className={tool} disabled={busy} onMouseDown={rememberSelection} onClick={() => void insights()} title="Summary, key points, action items, checklist and a draft reply"><Lightbulb size={12} /> Insights</button>
+      <button type="button" className={tool} disabled={busy} onMouseDown={rememberSelection} onClick={() => { const note = source(); setNotice(""); if (!note) { setPanel({ kind: "error", message: "Write a note first (or select part of it)." }); return; } setPanel(null); setSending(note); }} title="Send the note (or the selected text) to an IT project as an update, task or note"><FolderInput size={12} /> Send to project</button>
       {notice && <span role="status" className="text-[11px] text-green-500">{notice}</span>}
     </div>
 
@@ -133,6 +136,8 @@ export function NoteAiTools({ noteDate, readNote, runStructured, disabled, onApp
         </div>
       </div>}
     </section>}
+
+    {sending !== null && <SendToProject text={sending} date={noteDate} onClose={() => setSending(null)} onSent={(name) => { setSending(null); setNotice(`Sent to ${name}.`); }} />}
 
     {draft && <EventModal draft={draft} onClose={() => setDraft(null)} onSaved={() => { setDraft(null); announceCalendarChange(); setNotice("Added to the calendar."); }} />}
   </div>;

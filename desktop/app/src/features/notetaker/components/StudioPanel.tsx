@@ -118,12 +118,8 @@ export function StudioPanel({
   const [notes, setNotes] = useState<StudioNote[]>([]);
   const [noteInput, setNoteInput] = useState("");
   const [isFinalizing, setIsFinalizing] = useState(false);
-  const [meetingLink, setMeetingLink] = useState("");
   const [meetingTitle, setMeetingTitle] = useState("");
   const [meetingType, setMeetingType] = useState("Internal");
-  const [botStatus, setBotStatus] = useState("");
-  const [botId, setBotId] = useState<string | null>(null);
-  const [isSendingBot, setIsSendingBot] = useState(false);
   const [captureMode, setCaptureMode] = useState<"meeting_link" | "device">("device");
   const [workspaceTab, setWorkspaceTab] = useState<"notes" | "echo" | "transcript">("echo");
   const [mobilePanel, setMobilePanel] = useState<"capture" | "notes" | "assistant">("notes");
@@ -307,61 +303,6 @@ export function StudioPanel({
       setIsOpeningRecordingLocation(false);
     }
   };
-
-  const sendEchoBot = async () => {
-    if (!meetingLink.trim() || isSendingBot) return;
-    setIsSendingBot(true);
-    setBotStatus("");
-    try {
-      const response = await fetch("/api/meetstream/bots", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingLink }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Mosaic Notetaker could not join this meeting.");
-      setBotId(data.botId || null);
-      setBotStatus("Mosaic is joining the meeting… admit Mosaic Notetaker if the meeting asks for approval.");
-      setMeetingLink("");
-    } catch (error) {
-      setBotStatus(error instanceof Error ? error.message : "Mosaic Notetaker could not join this meeting.");
-    } finally {
-      setIsSendingBot(false);
-    }
-  };
-
-  React.useEffect(() => {
-    if (!botId) return;
-    let cancelled = false;
-    const terminalStatuses = new Set(["Done", "Completed", "Stopped", "Denied", "NotAllowed", "Error", "Failed", "Kicked"]);
-    const readStatus = async () => {
-      try {
-        const response = await fetch(`/api/meetstream/bots/${encodeURIComponent(botId)}`, { cache: "no-store" });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Unable to read Mosaic meeting status.");
-        if (cancelled) return;
-        const status = String(data.status || "Unknown");
-        const messages: Record<string, string> = {
-          Joining: "Mosaic is joining the meeting…",
-          InWaitingRoom: "Mosaic is waiting for admission to the meeting.",
-          InMeeting: "Mosaic is in the meeting and catching up.",
-          Recording: "Mosaic is recording the meeting.",
-          Leaving: "Mosaic is leaving the meeting and preparing the recording.",
-          MediaProcessing: "Mosaic is processing the meeting audio.",
-          Transcribing: "Mosaic is transcribing the meeting.",
-          Done: "Mosaic finished processing the meeting.",
-          Completed: "Mosaic finished processing the meeting.",
-          Denied: "Mosaic was not admitted to the meeting.",
-          NotAllowed: "Mosaic was not allowed to join the meeting.",
-          Failed: "Mosaic could not process the meeting.",
-          Error: "Mosaic could not process the meeting.",
-        };
-        setBotStatus(messages[status] || `Mosaic status: ${status}`);
-        if (terminalStatuses.has(status)) setBotId(null);
-      } catch (error) {
-        if (!cancelled) setBotStatus(error instanceof Error ? error.message : "Unable to read Mosaic meeting status.");
-      }
-    };
-    void readStatus();
-    const interval = window.setInterval(() => void readStatus(), 5000);
-    return () => { cancelled = true; window.clearInterval(interval); };
-  }, [botId]);
 
   const isRecordingActive = recorder.status === "recording" || recorder.status === "paused";
   const isStopped = recorder.status === "stopped" && recorder.recordedFile !== null;

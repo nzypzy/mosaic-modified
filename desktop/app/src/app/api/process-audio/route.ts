@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
-import { GoogleAIFileManager } from "@google/generative-ai/server";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
@@ -162,56 +160,11 @@ async function transcribeWithGroqPool(
   throw new Error(`All available Groq keys in pool failed: ${poolErrors.join(" | ")}`);
 }
 
-async function transcribeWithOpenRouter(
-  buffer: Buffer,
-  fileName: string,
-  mimeType: string,
-  apiKey: string
-): Promise<string> {
-  const base64Audio = buffer.toString("base64");
-  const format = getAudioFormat(mimeType, fileName);
-  let lastError = "";
-
-  // OpenRouter is the only paid fallback for audio transcription.
-  try {
-    const sttRes = await fetch("https://openrouter.ai/api/v1/audio/transcriptions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://project-echo.app",
-        "X-Title": "Mosaic Audio Transcriber",
-      },
-      body: JSON.stringify({
-        model: process.env.OPENROUTER_STT_MODEL || "openai/whisper-large-v3",
-        input_audio: {
-          data: base64Audio,
-          format: format,
-        },
-      }),
-    });
-
-    if (sttRes.ok) {
-      const data = await sttRes.json();
-      if (data.text && data.text.trim().length > 0) {
-        return data.text.trim();
-      }
-    } else {
-      const errJson = await sttRes.json().catch(() => ({}));
-      lastError = errJson?.error?.message || `Failed with status ${sttRes.status}`;
-    }
-  } catch (sttErr: any) {
-    lastError = sttErr.message;
-  }
-
-  throw new Error(lastError || "OpenRouter audio transcription failed across all endpoints.");
-}
-
 export interface TranscribeBufferResult {
   text: string;
   tempPath?: string;
   errors: string[];
-  provider?: "groq" | "openrouter";
+  provider?: "groq";
   groqPoolMeta?: GroqPoolResult;
 }
 
@@ -219,11 +172,11 @@ async function transcribeAudioBuffer(
   buffer: Buffer,
   fileName: string,
   mimeType: string,
-  keys: { groqKeys: string[]; openrouterKey: string }
+  keys: { groqKeys: string[] }
 ): Promise<TranscribeBufferResult> {
   let audioTranscript = "";
   let tempFilePath: string | undefined;
-  let provider: "groq" | "openrouter" | undefined;
+  let provider: "groq" | undefined;
   let groqPoolMeta: GroqPoolResult | undefined;
   const errors: string[] = [];
 
@@ -235,19 +188,8 @@ async function transcribeAudioBuffer(
       groqPoolMeta = result;
       if (audioTranscript) provider = "groq";
     } catch (e: any) {
-      console.warn("Groq multi-key pool unavailable, using OpenRouter fallback:", e.message);
+      console.warn("Groq multi-key pool unavailable:", e.message);
       errors.push(`Groq Whisper: ${e.message}`);
-    }
-  }
-
-  // 2. Paid low-cost fallback: OpenRouter
-  if (!audioTranscript && keys.openrouterKey) {
-    try {
-      audioTranscript = await transcribeWithOpenRouter(buffer, fileName, mimeType, keys.openrouterKey);
-      if (audioTranscript) provider = "openrouter";
-    } catch (e: any) {
-      console.warn("OpenRouter transcription failed:", e.message);
-      errors.push(`OpenRouter: ${e.message}`);
     }
   }
 
@@ -258,8 +200,6 @@ export async function POST(req: NextRequest) {
   let tempFilePath: string | null = null;
   const requestStarted = Date.now();
   try {
-    const openrouterKey = req.headers.get("x-openrouter-api-key") || process.env.OPENROUTER_API_KEY || "";
-    const geminiKey = req.headers.get("x-gemini-api-key") || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "";
     const groqKeys = getGroqTranscriptionApiKeys();
     const requestUser = getUserFromRequest(req);
 
@@ -292,7 +232,6 @@ export async function POST(req: NextRequest) {
 
       const { text, tempPath, errors, provider, groqPoolMeta } = await transcribeAudioBuffer(buffer, fileName, mimeType, {
         groqKeys,
-        openrouterKey,
       });
       if (tempPath) tempFilePath = tempPath;
 
@@ -309,11 +248,11 @@ export async function POST(req: NextRequest) {
         operation: "audio_chunk",
         captureMode: "botless",
         provider,
-        model: provider === "groq" ? (process.env.GROQ_WHISPER_MODEL || "whisper-large-v3-turbo") : (process.env.OPENROUTER_STT_MODEL || "openai/whisper-large-v3"),
+        model: process.env.GROQ_WHISPER_MODEL || "whisper-large-v3-turbo",
         audioSeconds,
         fileSizeBytes: buffer.length,
         processingMs: Date.now() - requestStarted,
-        fallbackUsed: provider === "openrouter",
+        fallbackUsed: false,
         success: true,
         chunkIndex,
         totalChunks,
@@ -329,11 +268,6 @@ export async function POST(req: NextRequest) {
             groqAttempts: groqPoolMeta.attempts,
             groqFailoverOccurred: groqPoolMeta.failoverOccurred,
             ...(groqPoolMeta.failoverHistory ? { groqFailoverHistory: groqPoolMeta.failoverHistory } : {}),
-          } : {}),
-          ...(provider === "openrouter" ? {
-            groqPoolExhausted: true,
-            openrouterFallback: true,
-            groqPoolErrors: errors.filter((e) => e.includes("Groq")),
           } : {}),
         },
       });
@@ -377,41 +311,14 @@ export async function POST(req: NextRequest) {
 
     // CASE 4: PDF Document (.pdf)
     if (fileName.endsWith(".pdf") || mimeType === "application/pdf") {
-      if (geminiKey) {
-        const isSmall = buffer.length < 15 * 1024 * 1024;
-        const genAI = new GoogleGenerativeAI(geminiKey);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
-        const prompt = `Transcribe and summarize all text and discussion in this PDF document:`;
-        
-        let result;
-        if (isSmall) {
-          result = await model.generateContent([
-            { inlineData: { mimeType: "application/pdf", data: buffer.toString("base64") } },
-            { text: prompt }
-          ]);
-        } else {
-          const tempDir = os.tmpdir();
-          tempFilePath = path.join(tempDir, `doc-${Date.now()}.pdf`);
-          await fs.writeFile(tempFilePath, buffer);
-          const fileManager = new GoogleAIFileManager(geminiKey);
-          const uploadResult = await fileManager.uploadFile(tempFilePath, { mimeType: "application/pdf", displayName: file.name });
-          result = await model.generateContent([
-            { fileData: { mimeType: uploadResult.file.mimeType, fileUri: uploadResult.file.uri } },
-            { text: prompt }
-          ]);
-        }
-        transcript = result.response.text();
-      } else {
-        // Fallback: extract plain text from buffer
-        transcript = buffer.toString("utf-8").replace(/[^\x20-\x7E\n\r\t]/g, " ");
-      }
+      // Plain text from the PDF (Mosaic sends documents to no outside AI service here).
+      transcript = buffer.toString("utf-8").replace(/[^\x20-\x7E\n\r\t]/g, " ");
       return NextResponse.json({ transcript });
     }
 
-    // CASE 5: Audio / Video recording (Groq Whisper -> OpenRouter Whisper)
+    // CASE 5: Audio / Video recording (Groq Whisper key pool)
     const { text, tempPath, errors, provider, groqPoolMeta } = await transcribeAudioBuffer(buffer, file.name, mimeType, {
       groqKeys,
-      openrouterKey,
     });
     if (tempPath) tempFilePath = tempPath;
 
@@ -434,10 +341,10 @@ export async function POST(req: NextRequest) {
       operation: "audio_upload",
       captureMode: "unknown",
       provider: provider || "whisper",
-      model: provider === "groq" ? (process.env.GROQ_WHISPER_MODEL || "whisper-large-v3-turbo") : (process.env.OPENROUTER_STT_MODEL || "openai/whisper-large-v3"),
+      model: process.env.GROQ_WHISPER_MODEL || "whisper-large-v3-turbo",
       fileSizeBytes: buffer.length,
       processingMs: Date.now() - requestStarted,
-      fallbackUsed: provider === "openrouter",
+      fallbackUsed: false,
       success: true,
       transcriptCharacters: transcript.length,
       metadata: {
@@ -451,11 +358,6 @@ export async function POST(req: NextRequest) {
           groqAttempts: groqPoolMeta.attempts,
           groqFailoverOccurred: groqPoolMeta.failoverOccurred,
           ...(groqPoolMeta.failoverHistory ? { groqFailoverHistory: groqPoolMeta.failoverHistory } : {}),
-        } : {}),
-        ...(provider === "openrouter" ? {
-          groqPoolExhausted: true,
-          openrouterFallback: true,
-          groqPoolErrors: errors.filter((e) => e.includes("Groq")),
         } : {}),
       },
     });

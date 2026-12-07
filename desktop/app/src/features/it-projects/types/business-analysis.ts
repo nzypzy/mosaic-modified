@@ -111,6 +111,15 @@ export interface BAProject {
   generalPhases: BAPhase[];
   procurementPhases: BAPhase[];
   governancePhases: BAPhase[];
+  /** Procurement: items to buy and the vendor quotations received (kept when switching type). */
+  procurementItems: BAWorkItem[];
+  quotations: BAWorkItem[];
+  /** IT Governance: findings / controls with risk rating, owner, due date and status. */
+  findings: BAWorkItem[];
+  /** RAID log (every type): risks, assumptions, issues and decisions. */
+  raid: BAWorkItem[];
+  /** Archived meetings linked to this project (meeting IDs). */
+  meetingIds: string[];
   brief: BABrief;
   details: BADetail[];
   updates: BAUpdate[];

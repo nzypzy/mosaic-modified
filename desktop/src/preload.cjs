@@ -11,9 +11,7 @@ contextBridge.exposeInMainWorld("mosaicDesktop", Object.freeze({
   getWorkspaceSettings: () => ipcRenderer.invoke("mosaic:workspace-settings"),
   chooseWorkspaceFolder: () => ipcRenderer.invoke("mosaic:workspace-choose-folder"),
   openWorkspaceFolder: () => ipcRenderer.invoke("mosaic:open-workspace-folder"),
-  openCredentialManager: () => ipcRenderer.invoke("mosaic:open-credential-manager"),
   saveSupabaseConfig: (config) => ipcRenderer.invoke("mosaic:supabase-config", config),
-  saveApiKey: (provider, key) => ipcRenderer.invoke("mosaic:api-key-save", provider, key),
   importGroqTranscriptionKeys: () => ipcRenderer.invoke("mosaic:groq-transcription-import"),
   syncWorkspaceNow: () => ipcRenderer.invoke("mosaic:supabase-sync-now"),
   onSyncStatus: (listener) => {

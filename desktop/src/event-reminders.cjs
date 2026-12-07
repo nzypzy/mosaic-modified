@@ -90,6 +90,7 @@ function occurrences(start, rrule, from, to, skip = []) {
 //   deadline  : 3 days before 9:00, 1 day before 9:00, morning of 8:00; then in the morning digest until done
 //   routine   : at its time each occurrence (9:00 if all day) + 17:00 nudge if not done
 //   follow-up : one reminder at its time (9:00 if all day); snooze 1 h / tomorrow / next week
+//   holiday   : one heads-up the day before at 9:00 (and it shows in that morning's digest)
 //   other     : repeating weekly/monthly: 2 days before 9:00 + morning of 8:00; one-off: 15 min before or morning of
 // ---------------------------------------------------------------------------------------------
 const localTime = (date, time) => new Date(`${date}T${time}:00`).getTime();
@@ -118,6 +119,9 @@ function reminderTimes(event, date) {
     case "follow-up":
       add("once", timed ? start : at(0, "09:00"), "Follow up");
       break;
+    case "holiday":
+      add("day-before", at(-1, "09:00"), "Holiday tomorrow");
+      break;
     default: {
       const rule = parseRule(event.rrule);
       if (rule && (rule.freq === "WEEKLY" || rule.freq === "MONTHLY")) {
@@ -138,7 +142,7 @@ function normalizeEvent(record) {
   return {
     id: record.id,
     title: String(data.title || record.title || "Untitled event").slice(0, 200),
-    type: ["meeting", "deadline", "routine", "follow-up", "other"].includes(data.type) ? data.type : "other",
+    type: ["meeting", "deadline", "routine", "follow-up", "holiday", "other"].includes(data.type) ? data.type : "other",
     date: data.date,
     allDay: data.allDay === true || !startTime,
     startTime,

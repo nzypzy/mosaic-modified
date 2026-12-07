@@ -2,13 +2,14 @@
 import { addDays, occurrences } from "./recurrence";
 
 /** The kind of item decides its reminders (see the reminders feature). */
-export type CalendarEventType = "meeting" | "deadline" | "routine" | "follow-up" | "other";
+export type CalendarEventType = "meeting" | "deadline" | "routine" | "follow-up" | "holiday" | "other";
 
 export const EVENT_TYPES: Array<{ value: CalendarEventType; label: string }> = [
   { value: "meeting", label: "Meeting / fixed time" },
   { value: "deadline", label: "Deadline / due task" },
   { value: "routine", label: "Routine" },
   { value: "follow-up", label: "Follow-up" },
+  { value: "holiday", label: "Holiday" },
   { value: "other", label: "Other" },
 ];
 
@@ -30,6 +31,8 @@ export type CalendarEvent = {
   doneDates: string[];
   /** Where the event came from, e.g. a Notebook day note. */
   source?: { kind: "note"; date: string; excerpt: string };
+  /** IT project this event belongs to (shown on the project's Related tab). */
+  projectId?: string;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -59,6 +62,7 @@ export function normalizeEvent(record: StoredRecord): CalendarEvent | null {
     exdates: strings(data.exdates),
     doneDates: strings(data.doneDates),
     source: data.source && data.source.kind === "note" ? data.source : undefined,
+    projectId: typeof data.projectId === "string" && data.projectId ? data.projectId.slice(0, 120) : undefined,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };

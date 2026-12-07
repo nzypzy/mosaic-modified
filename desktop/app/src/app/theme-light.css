@@ -53,7 +53,7 @@
 
 :root[data-theme="light"] ::selection { background: #cce3f8; }
 
-/* Generated replacements for hard-coded colour classes (133 rules). */
+/* Generated replacements for hard-coded colour classes (135 rules). */
 :root[data-theme="light"] :is([class^="bg-[#001e3c]" i], [class*=" bg-[#001e3c]" i]) { background-color: #e5f1fb !important; }
 :root[data-theme="light"] :is([class^="bg-[#094771]" i], [class*=" bg-[#094771]" i]) { background-color: #cce3f8 !important; }
 :root[data-theme="light"] :is([class^="bg-[#17191d]" i], [class*=" bg-[#17191d]" i]) { background-color: #ffffff !important; }
@@ -63,6 +63,7 @@
 :root[data-theme="light"] :is([class^="bg-[#19342c]" i], [class*=" bg-[#19342c]" i]) { background-color: #dff6dd !important; }
 :root[data-theme="light"] :is([class^="bg-[#1a2425]" i], [class*=" bg-[#1a2425]" i]) { background-color: #f3f3f3 !important; }
 :root[data-theme="light"] :is([class^="bg-[#1b1d1e]" i], [class*=" bg-[#1b1d1e]" i]) { background-color: #ffffff !important; }
+:root[data-theme="light"] :is([class^="bg-[#1c2533]" i], [class*=" bg-[#1c2533]" i]) { background-color: #e5f1fb !important; }
 :root[data-theme="light"] :is([class^="bg-[#1c3936]" i], [class*=" bg-[#1c3936]" i]) { background-color: #e5f1fb !important; }
 :root[data-theme="light"] :is([class^="bg-[#1d2d23]" i], [class*=" bg-[#1d2d23]" i]) { background-color: #dff6dd !important; }
 :root[data-theme="light"] :is([class^="bg-[#1e1e1e]" i], [class*=" bg-[#1e1e1e]" i]) { background-color: #ffffff !important; }
@@ -96,6 +97,7 @@
 :root[data-theme="light"] :is([class^="border-[#333333]" i], [class*=" border-[#333333]" i]) { border-color: #d4d4d4 !important; }
 :root[data-theme="light"] :is([class^="border-[#34373d]" i], [class*=" border-[#34373d]" i]) { border-color: #d4d4d4 !important; }
 :root[data-theme="light"] :is([class^="border-[#3a3e42]" i], [class*=" border-[#3a3e42]" i]) { border-color: #d4d4d4 !important; }
+:root[data-theme="light"] :is([class^="border-[#3a4f6b]" i], [class*=" border-[#3a4f6b]" i]) { border-color: #d4d4d4 !important; }
 :root[data-theme="light"] :is([class^="border-[#3c3c3c]" i], [class*=" border-[#3c3c3c]" i]) { border-color: #d4d4d4 !important; }
 :root[data-theme="light"] :is([class^="border-[#44474e]" i], [class*=" border-[#44474e]" i]) { border-color: #d4d4d4 !important; }
 :root[data-theme="light"] :is([class^="border-[#454545]" i], [class*=" border-[#454545]" i]) { border-color: #d4d4d4 !important; }

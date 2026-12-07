@@ -9,7 +9,7 @@ import {
   Plus, 
   Loader2,
 } from "lucide-react";
-import type { DiscoveredTopicItem } from "@/app/api/discover-topics/route";
+import type { DiscoveredTopicItem } from "@/features/meetings/lib/discoveredTopics";
 
 function renderDiscussionText(text: string) {
   return <div className="space-y-1">{text.replace(/\\+\*/g, "*").split(/\r?\n/).filter(Boolean).map((rawLine, lineIndex) => {

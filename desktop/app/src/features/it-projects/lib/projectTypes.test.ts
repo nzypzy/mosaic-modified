@@ -89,3 +89,67 @@ describe("Set up from context", () => {
     expect(next.generalTasks).toEqual([]);
   });
 });
+
+describe("Add context for procurement and governance", () => {
+  it("proposes new items and quotations for procurement, and tells Claude what is already there", async () => {
+    const { contextInstruction } = await import("./projectAi");
+    const project = createBAProject("Laptops", "procurement");
+    project.quotations = [{ id: "QUO-001", vendor: "Vendor A", amount: "₱1.1M", reference: "", date: "", delivery: "", warranty: "", chosen: "", notes: "" }];
+    expect(contextInstruction(project, "2026-12-07")).toContain("Quotations: Vendor A ₱1.1M");
+    const proposal = proposalFrom({ items: [{ item: "Laptop", quantity: "40", unit: "pcs" }, { item: "" }], quotations: [{ vendor: "Vendor B", amount: "₱1.3M", date: "soon" }], findings: [{ finding: "ignored for procurement" }] }, project);
+    expect(proposal.items).toHaveLength(1);
+    expect(proposal.quotations[0]).toMatchObject({ vendor: "Vendor B", date: "" });
+    expect(proposal.findings).toEqual([]);
+    const next = applyProposal(project, proposal, new Set(proposalKeys(proposal)), "2026-12-07");
+    expect(next.procurementItems[0]).toMatchObject({ id: "ITEM-001", item: "Laptop", quantity: "40" });
+    expect(next.quotations.map((quote) => quote.id)).toEqual(["QUO-001", "QUO-002"]);
+  });
+
+  it("proposes findings for governance with a valid risk only", () => {
+    const project = createBAProject("Access policy", "governance");
+    const proposal = proposalFrom({ findings: [{ finding: "No MFA on VPN", risk: "Severe", owner: "Alex" }, { finding: "Shared admin accounts", risk: "High" }] }, project);
+    expect(proposal.findings.map((item) => item.risk)).toEqual(["", "High"]);
+    const next = applyProposal(project, proposal, new Set(["finding:1"]), "2026-12-07");
+    expect(next.findings).toEqual([{ id: "FIND-001", finding: "Shared admin accounts", control: "", risk: "High", owner: "", dueDate: "", status: "Open", notes: "" }]);
+  });
+});
+
+describe("Draft status update", () => {
+  it("gives Claude the tasks, overdue items and latest update, and checks the answer", async () => {
+    const { statusDraftContext, statusDraftFrom } = await import("./projectAi");
+    const project = createBAProject("Laptops", "procurement");
+    project.generalTasks = [{ id: "TASK-001", task: "Request quotations", owner: "", dueDate: "2026-12-01", status: "In Progress", priority: "", notes: "" }];
+    project.updates = [{ id: "u1", date: "2026-11-30", status: "On track", done: "Request received", next: "Canvass", blockers: "", createdAt: "" }];
+    const context = statusDraftContext(project, "2026-12-07");
+    expect(context).toContain("Request quotations | In Progress | due 2026-12-01 (overdue)");
+    expect(context).toContain("Latest update (2026-11-30, On track)");
+    expect(statusDraftFrom({ status: "Exploding", done: "- 2 quotes in" }, "On track")).toEqual({ status: "On track", done: "- 2 quotes in", next: "", blockers: "" });
+    expect(() => statusDraftFrom({ status: "At risk" }, "On track")).toThrow();
+  });
+});
+
+describe("RAID, records and reports", () => {
+  it("keeps the RAID log and linked meetings through save and load", () => {
+    const project = createBAProject("Laptops", "procurement");
+    project.raid = [{ id: "RAID-001", type: "Risk", description: "Price increase in January", impact: "Medium", owner: "", date: "2026-12-07", status: "Open", response: "Order in December" }];
+    project.meetingIds = ["m1", "m1", "m2"];
+    const [loaded] = normalizeBAState(JSON.parse(JSON.stringify({ projects: [project] }))).projects;
+    expect(loaded.raid[0]).toMatchObject({ description: "Price increase in January", response: "Order in December" });
+    expect(loaded.meetingIds).toEqual(["m1", "m2"]);
+    expect(normalizeBAState({ projects: [{ id: "old", name: "Old" }] }).projects[0]).toMatchObject({ raid: [], meetingIds: [] });
+  });
+
+  it("gives Claude all the records and checks report and answer replies", async () => {
+    const { answerFrom, projectRecords, reportFrom, reportInstruction } = await import("./projectAi");
+    const project = createBAProject("Policy", "governance");
+    project.findings = [{ id: "FIND-001", finding: "No MFA", control: "Enable MFA", risk: "High", owner: "Alex", dueDate: "", status: "Open", notes: "" }];
+    project.discoveryNotes = "Board wants it by Q1";
+    const records = projectRecords(project, "2026-12-07");
+    expect(records).toContain("FIND-001: No MFA; control: Enable MFA; risk High");
+    expect(records).toContain("Board wants it by Q1");
+    expect(reportInstruction("Policy Draft", "2026-12-07")).toContain("Do not invent");
+    expect(reportFrom({ content: "Policy Draft\n..." })).toBe("Policy Draft\n...");
+    expect(() => reportFrom({})).toThrow();
+    expect(answerFrom({ answer: "Not recorded.", basedOn: ["x", 3] })).toEqual({ answer: "Not recorded.", basedOn: ["x"] });
+  });
+});

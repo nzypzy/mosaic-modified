@@ -30,7 +30,7 @@ const CHAT_INSTRUCTIONS = [
   [
     "To create something in Mosaic, propose it and let the user confirm. Do not write record files. End your reply with one line per item, exactly in this form (one JSON object per line, no code fence):",
     'MOSAIC_PROPOSED_ACTION: {"kind":"task","title":"...","date":"YYYY-MM-DD","dueDate":"YYYY-MM-DD or empty","priority":"high or normal","description":"..."}',
-    'MOSAIC_PROPOSED_ACTION: {"kind":"event","title":"...","date":"YYYY-MM-DD","startTime":"HH:MM or empty","endTime":"HH:MM or empty","type":"meeting|deadline|routine|follow-up|other","rrule":"iCalendar RRULE such as FREQ=WEEKLY;BYDAY=MO,WE,FR, or empty","description":"..."}',
+    'MOSAIC_PROPOSED_ACTION: {"kind":"event","title":"...","date":"YYYY-MM-DD","startTime":"HH:MM or empty","endTime":"HH:MM or empty","type":"meeting|deadline|routine|follow-up|holiday|other","rrule":"iCalendar RRULE such as FREQ=WEEKLY;BYDAY=MO,WE,FR, or empty","description":"..."}',
     'MOSAIC_PROPOSED_ACTION: {"kind":"meeting","title":"...","date":"YYYY-MM-DD","startTime":"HH:MM","endTime":"HH:MM or empty","meetingType":"Internal|External|Team","location":"...","attendees":["..."]}',
     'MOSAIC_PROPOSED_ACTION: {"kind":"note","date":"YYYY-MM-DD","text":"text to add to that day\'s Notebook notes"}',
     "A task goes on the Notebook page of its date. Propose at most 5 items, only when the user asks you to create, add, schedule or note something. Resolve relative dates from today's date. Never say an item was created: say you prepared it and that the user can press Create. IT projects cannot be created from chat yet.",

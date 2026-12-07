@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CalendarDays, Columns3, List, Plus, X } from "lucide-react";
 import MyDayView from "@/features/dashboard/components/MyDayView";
 import NotebookBoardView from "@/features/notebook/components/NotebookBoardView";
+import { useProjectSummaries } from "@/features/notebook/components/SendToProject";
 
 type NotebookViewMode = "daily" | "week" | "lists";
 type TaskFilter = "todo" | "done";
@@ -25,6 +26,8 @@ export function NotebookPage() {
   const [dueDate, setDueDate] = useState(selectedDate);
   const [listId, setListId] = useState(DEFAULT_LIST_ID);
   const [priority, setPriority] = useState<"high" | "none">("none");
+  const [projectId, setProjectId] = useState("");
+  const projects = useProjectSummaries();
   const dialog = useRef<HTMLDialogElement>(null);
   const [dateControlsHost, setDateControlsHost] = useState<HTMLDivElement | null>(null);
   const views: Array<{ id: NotebookViewMode; label: string; Icon: typeof CalendarDays }> = [
@@ -59,6 +62,7 @@ export function NotebookPage() {
     setDueDate(selectedDate);
     setListId(DEFAULT_LIST_ID);
     setPriority("none");
+    setProjectId("");
     setDialogError("");
     dialog.current?.showModal();
   };
@@ -72,11 +76,11 @@ export function NotebookPage() {
     setSaving(true);
     setDialogError("");
     try {
-      const response = await fetch("/api/my-day", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "create", date: taskDate, name, description: String(form.get("description") || ""), dueDate: dueDate || null, priority: priority === "high" ? "high" : null, listId }),
-      });
+      // With a project chosen, the task is stored in the project and shown on this Notebook day.
+      const payload = { date: taskDate, name, description: String(form.get("description") || ""), dueDate: dueDate || null, priority: priority === "high" ? "high" : null, listId };
+      const response = projectId
+        ? await fetch("/api/project-links", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create-linked", projectId, ...payload }) })
+        : await fetch("/api/my-day", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", ...payload }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || "Task could not be added.");
       setSelectedDate(taskDate);
@@ -133,6 +137,7 @@ export function NotebookPage() {
             <label className="grid gap-1 text-xs font-semibold text-slate-700">Notebook day<input type="date" required value={taskDate} onChange={(event) => setTaskDate(event.target.value)} className="h-9 border border-slate-300 bg-white px-2 text-sm font-normal outline-none focus:border-[#003366]" /></label>
             <label className="grid gap-1 text-xs font-semibold text-slate-700"><span className="flex items-center justify-between">Due date<button type="button" onClick={() => setDueDate("")} className="text-[11px] font-semibold text-[#4fc1ff] underline decoration-[#4fc1ff] underline-offset-2 hover:text-white">Clear due date</button></span><input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} className="h-9 border border-slate-300 bg-white px-2 text-sm font-normal outline-none focus:border-[#003366]" /></label>
             <label className="grid gap-1 text-xs font-semibold text-slate-700">List<select value={listId} onChange={(event) => setListId(event.target.value)} className="h-9 border border-slate-300 bg-white px-2 text-sm font-normal outline-none focus:border-[#003366]">{lists.map((list) => <option key={list.id} value={list.id}>{list.name}</option>)}</select></label>
+            {projects.length > 0 && <label className="grid gap-1 text-xs font-semibold text-slate-700 sm:col-span-2">Project<select aria-label="Project" value={projectId} onChange={(event) => setProjectId(event.target.value)} className="h-9 border border-slate-300 bg-white px-2 text-sm font-normal outline-none focus:border-[#003366]"><option value="">No project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select><span className="text-[11px] font-normal text-slate-500">The task is also added to the project. Done here = done there.</span></label>}
             <label className="grid gap-1 text-xs font-semibold text-slate-700">Priority<select value={priority} onChange={(event) => setPriority(event.target.value as "high" | "none")} className="h-9 border border-slate-300 bg-white px-2 text-sm font-normal outline-none focus:border-[#003366]"><option value="none">No priority</option><option value="high">High</option></select></label>
           </div>
           {dialogError && <p role="alert" className="text-xs text-red-700">{dialogError}</p>}

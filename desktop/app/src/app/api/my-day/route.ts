@@ -18,6 +18,7 @@ import { clickUpScope } from "@/lib/clickupReadStore";
 import { fetchAllClickUpListTasks } from "@/lib/clickupCalendarApi";
 import { getLocalRecord, getLocalSetting, listLocalRecords, removeLocalNotebookCategories, saveLocalRecord, setLocalSetting } from "@/lib/localFirstDatabase";
 import { latestNotebookTaskSnapshots, orderNotebookTasks } from "@/features/notebook/lib/notebookTaskOrdering";
+import { syncProjectFromNotebook } from "@/features/it-projects/lib/projectLinks-server";
 
 export const maxDuration = 60;
 
@@ -453,6 +454,10 @@ export async function POST(req: NextRequest) {
             completedDate: body.completed === true ? (typeof body.completedDate === "string" && isValidDate(body.completedDate) ? body.completedDate : date) : body.completed === false ? null : task.completedDate || null,
           } : task);
           result.task = (data.tasks as Array<Record<string, unknown>>).find((task) => task.id === taskId);
+          // A Notebook copy of a project task: done here = done in the project.
+          if (body.completed !== undefined) {
+            try { syncProjectFromNotebook(existingTask, body.completed === true); } catch (error) { console.error("[Project links] Sync to project failed:", error); }
+          }
         }
         if (body.action === "delete" || body.action === "update") {
           for (const record of listLocalRecords("my-day")) {

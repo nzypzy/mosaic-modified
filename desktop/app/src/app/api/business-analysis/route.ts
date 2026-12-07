@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorizeBARequest, getBAStorage } from "@/features/it-projects/lib/business-analysis-server";
 import { normalizeBAState } from "@/features/it-projects/lib/business-analysis";
 import { deleteLocalRecord, getLocalRecord, listLocalRecords, saveLocalRecord } from "@/lib/localFirstDatabase";
+import { changedDoneStates } from "@/features/it-projects/lib/projectLinks";
+import { syncNotebookFromProject } from "@/features/it-projects/lib/projectLinks-server";
 
 export const dynamic = "force-dynamic";
 const TABLE = "mosaic_ba_workspaces";
@@ -40,7 +42,14 @@ export async function PUT(req: NextRequest) {
       const current = listLocalRecords("it-projects").filter((record) => record.id !== LOCAL_KEY);
       const nextIds = new Set(state.projects.map((project) => project.id));
       for (const record of current) if (!nextIds.has(record.id)) deleteLocalRecord("it-projects", record.id);
-      for (const project of state.projects) saveLocalRecord("it-projects", { id: project.id, title: project.name || "IT Project", data: project as unknown as Record<string, unknown> });
+      const before = new Map(normalizeBAState({ projects: current.map((record) => record.data) }).projects.map((project) => [project.id, project]));
+      const now = new Date();
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      for (const project of state.projects) {
+        saveLocalRecord("it-projects", { id: project.id, title: project.name || "IT Project", data: project as unknown as Record<string, unknown> });
+        // Done in the project = done on its Notebook copies.
+        try { syncNotebookFromProject(project.id, changedDoneStates(before.get(project.id) || null, project), today); } catch (error) { console.error("[Project links] Sync to Notebook failed:", error); }
+      }
       saveLocalRecord("it-projects", { id: LOCAL_KEY, title: "Workspace Settings", data: { tableColumnWidths: state.tableColumnWidths } });
       return NextResponse.json({ saved: true, source: "local" });
     } catch (error) {

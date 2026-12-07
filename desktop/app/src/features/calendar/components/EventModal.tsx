@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { Repeat, Trash2, X } from "lucide-react";
 import { EVENT_TYPES, deleteEvent, saveEvent, type CalendarEvent, type CalendarEventType } from "../lib/events";
+import { PLAIN_REPEAT_EXAMPLES, firstDateNote, parsePlainRepeat } from "../lib/plainRepeat";
 import { WEEKDAYS, buildRule, describeNth, describeRule, nthWeekdayOf, parseRule, type Frequency, type Weekday } from "../lib/recurrence";
 
 type RepeatChoice = "none" | Frequency;
@@ -53,6 +54,24 @@ export function EventModal({ event, draft, occurrenceDate, onClose, onSaved, onD
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState("");
+  const [plain, setPlain] = useState("");
+  const [plainNote, setPlainNote] = useState("");
+
+  // "Type it in plain words": fills the repeat controls below (and moves the start to the first matching day).
+  const applyPlain = () => {
+    const parsed = parsePlainRepeat(plain, date);
+    if (!parsed) { setPlainNote(`Not understood. Try e.g. "${PLAIN_REPEAT_EXAMPLES[0]}" or "${PLAIN_REPEAT_EXAMPLES[2]}".`); return; }
+    const next = parsed.recurrence;
+    setRepeat(next.freq);
+    setRepeatInterval(next.interval);
+    if (next.byDay?.length) setWeekdays(next.byDay);
+    setMonthlyMode(next.byNthDay ? "nth" : next.byMonthDay === -1 ? "last" : "day");
+    setEndMode(next.until ? "until" : next.count ? "count" : "never");
+    if (next.until) setUntil(next.until);
+    if (next.count) setCount(next.count);
+    setPlainNote(firstDateNote(date, parsed.date));
+    setDate(parsed.date);
+  };
 
   const nth = nthWeekdayOf(date);
   const rrule = repeat === "none" ? "" : buildRule({
@@ -87,6 +106,7 @@ export function EventModal({ event, draft, occurrenceDate, onClose, onSaved, onD
         exdates: event?.exdates || [],
         doneDates: event?.doneDates || [],
         source: event?.source || draft?.source,
+        projectId: event?.projectId || draft?.projectId,
       });
       onSaved(saved);
     } catch (reason) {
@@ -127,7 +147,7 @@ export function EventModal({ event, draft, occurrenceDate, onClose, onSaved, onD
         </label>
         <div className="grid grid-cols-2 gap-3">
           <label className={label}>Type
-            <select className={field} value={type} onChange={(e) => setType(e.target.value as CalendarEventType)}>
+            <select className={field} value={type} onChange={(e) => { const next = e.target.value as CalendarEventType; setType(next); if (next === "holiday") setAllDay(true); }} aria-label="Type">
               {EVENT_TYPES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </label>
@@ -147,6 +167,15 @@ export function EventModal({ event, draft, occurrenceDate, onClose, onSaved, onD
 
         <fieldset className="border border-vscode-border p-3">
           <legend className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-vscode-muted"><Repeat size={12} /> Repeat</legend>
+          <div className="mb-3">
+            <label className={label}>Type it in plain words
+              <span className="flex gap-1.5">
+                <input className={field} value={plain} onChange={(e) => setPlain(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyPlain(); } }} placeholder={`e.g. ${PLAIN_REPEAT_EXAMPLES.slice(0, 3).join(" · ")}`} aria-label="Repeat in plain words" />
+                <button type="button" onClick={applyPlain} disabled={!plain.trim()} className="mt-1 shrink-0 border border-vscode-border px-2 text-[11px] hover:bg-vscode-hover disabled:opacity-50">Apply</button>
+              </span>
+            </label>
+            {plainNote && <p className="mt-1 text-[11px] text-vscode-muted" role="status">{plainNote}</p>}
+          </div>
           <div className="flex flex-wrap items-end gap-3">
             <label className={label}>Repeats
               <select className={field} value={repeat} onChange={(e) => setRepeat(e.target.value as RepeatChoice)} aria-label="Repeats">

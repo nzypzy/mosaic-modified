@@ -5,9 +5,8 @@ import { createPortal } from "react-dom";
 import { usePromptDialog } from "@/components/PromptDialog";
 import { AlignCenter, AlignLeft, AlignRight, AlertCircle, Bold, Bell, BellOff, BookOpen, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, GripVertical, Highlighter, Italic, Link2, List, ListOrdered, LoaderCircle, Pencil, Plus, Quote, Redo2, RefreshCw, Save, Sparkles, Trash2, Underline, Undo2, X } from "lucide-react";
 import { getStoredClickUpListId, getStoredClickUpToken } from "@/lib/api";
-import { requestCentralClickUpSync, trackClickUpLiveRefresh } from "@/lib/clickupSyncClient";
 import { AutoResizeTextarea } from "@/components/AutoResizeTextarea";
-import type { NotebookActivityHistory } from "@/features/notebook/pages/NotebookView";
+import type { NotebookActivityHistory } from "@/features/notebook/lib/activityHistory";
 import { NoteAiTools, type ApplyMode } from "@/features/notebook/components/NoteAiTools";
 import { useEchoAI } from "@/features/ask-echo/components/EchoAI";
 import { orderNotebookTasks } from "@/features/notebook/lib/notebookTaskOrdering";
@@ -432,14 +431,6 @@ export default function MyDayView({ userId, currentUserName, showDailyActivity =
   }, [loadDay]);
 
   useEffect(() => {
-    const refreshAfterSync = (event: Event) => {
-      trackClickUpLiveRefresh(event, () => activityOnly && activityHistory?.isCurrentUser ? Promise.resolve() : loadDay(true), activityOnly ? "Daily Log" : "My Day");
-    };
-    window.addEventListener("mosaic-clickup-sync-complete", refreshAfterSync);
-    return () => window.removeEventListener("mosaic-clickup-sync-complete", refreshAfterSync);
-  }, [activityHistory?.isCurrentUser, activityOnly, loadDay]);
-
-  useEffect(() => {
     if (!enableNotebookLists) return;
     const refresh = () => { dayPayloadCache.current.clear(); void loadDay(true); };
     window.addEventListener("mosaic-notebook-tasks-changed", refresh);
@@ -449,10 +440,13 @@ export default function MyDayView({ userId, currentUserName, showDailyActivity =
   const requestDayRefresh = async () => {
     setRefreshing(true);
     setError("");
+    // Reload this day from the local records.
     try {
-      await requestCentralClickUpSync();
+      dayPayloadCache.current.clear();
+      await loadDay(true);
     } catch (refreshError) {
-      setError(refreshError instanceof Error ? refreshError.message : "Unable to start ClickUp sync.");
+      setError(refreshError instanceof Error ? refreshError.message : "Unable to refresh this day.");
+    } finally {
       setRefreshing(false);
     }
   };

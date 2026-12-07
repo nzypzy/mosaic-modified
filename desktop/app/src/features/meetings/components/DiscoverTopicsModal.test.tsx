@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, cleanup } from "@testing-library/react";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { DiscoverTopicsModal } from "./DiscoverTopicsModal";
-import type { DiscoveredTopicItem } from "@/app/api/discover-topics/route";
+import type { DiscoveredTopicItem } from "@/features/meetings/lib/discoveredTopics";
 
 afterEach(cleanup);
 

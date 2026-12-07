@@ -19,6 +19,8 @@ import { useClickUpSnapshot } from "@/features/clickup/hooks/useClickUpSnapshot"
 import { calendarMarks, type CalendarTaskMark } from "@/features/clickup/lib/clickupDesktop";
 import { EventModal } from "@/features/calendar/components/EventModal";
 import { CalendarEventList, eventDotClass } from "@/features/calendar/components/CalendarEventList";
+import { CalendarAgenda, agendaTitle, type AgendaExtra, type AgendaMode } from "@/features/calendar/components/CalendarAgenda";
+import { addDays } from "@/features/calendar/lib/recurrence";
 import { useCalendarEvents } from "@/features/calendar/hooks/useCalendarEvents";
 import { localToday, occurrencesByDay, upcoming, type CalendarEvent } from "@/features/calendar/lib/events";
 
@@ -118,6 +120,14 @@ export function DashboardView({
   const selectedDayEvents = useMemo(() => selectedDay ? occurrencesByDay(events, selectedDay, selectedDay).get(selectedDay) || [] : [], [events, selectedDay]);
   const upcomingEvents = useMemo(() => upcoming(events, localToday()), [events]);
   const [eventEditor, setEventEditor] = useState<{ event?: CalendarEvent; date?: string; newOn?: string } | null>(null);
+  // Month grid, or a week / day agenda around `agendaAnchor`.
+  const [calendarView, setCalendarView] = useState<"month" | AgendaMode>("month");
+  const [agendaAnchor, setAgendaAnchor] = useState(() => localToday());
+  const agendaExtras = (date: string): AgendaExtra[] => [
+    ...meetings.filter((meeting) => meeting.date === date).map((meeting) => ({ key: `m-${meeting.id}`, label: meeting.title, detail: meeting.start_time || undefined, kind: "meeting" as const })),
+    ...(taskMarks.get(date) || []).filter((mark) => mark.kind === "due").map(({ task }) => ({ key: `t-${task.id}`, label: task.name, detail: `Due · ${task.status}`, href: task.url, kind: "task" as const })),
+  ];
+  const moveAgenda = (step: number) => setAgendaAnchor((current) => addDays(current, step * (calendarView === "week" ? 7 : 1)));
 
   // Filter computation
   const filteredMeetings = meetings.filter((m) => {
@@ -342,11 +352,21 @@ export function DashboardView({
                 </button>
               </span>
               <div className="flex items-center gap-1">
+                <span role="group" aria-label="Calendar view" className="mr-2 inline-flex border border-gray-200">
+                  {(["month", "week", "day"] as const).map((view) => <button key={view} type="button" aria-pressed={calendarView === view} onClick={() => { setCalendarView(view); if (view !== "month") setAgendaAnchor(selectedDay || localToday()); }} className={`px-1.5 py-0.5 text-[10px] font-semibold capitalize ${calendarView === view ? "bg-[#003366] text-white" : "text-[#003366] hover:bg-[#C9AB4C]/15"}`}>{view}</button>)}
+                </span>
+                {calendarView !== "month" ? <>
+                  <span className="text-xs font-semibold text-gray-700 mr-2">{agendaTitle(agendaAnchor, calendarView)}</span>
+                  <button type="button" aria-label={`Previous ${calendarView}`} onClick={() => moveAgenda(-1)} className="p-1 text-gray-500"><ChevronLeft size={15} /></button>
+                  <button type="button" onClick={() => setAgendaAnchor(localToday())} className="px-1 text-[10px] font-semibold text-[#003366] hover:underline">Today</button>
+                  <button type="button" aria-label={`Next ${calendarView}`} onClick={() => moveAgenda(1)} className="p-1 text-gray-500"><ChevronRight size={15} /></button>
+                </> : <>
                 <span className="text-xs font-semibold text-gray-700 mr-2">
                   {monthNames[selectedMonth]} {selectedYear}
                 </span>
                 <button
                   type="button"
+                  aria-label="Previous month"
                   onClick={() => {
                     if (selectedMonth === 0) {
                       setSelectedMonth(11);
@@ -361,6 +381,7 @@ export function DashboardView({
                 </button>
                 <button
                   type="button"
+                  aria-label="Next month"
                   onClick={() => {
                     if (selectedMonth === 11) {
                       setSelectedMonth(0);
@@ -373,9 +394,13 @@ export function DashboardView({
                 >
                   <ChevronRight size={15} />
                 </button>
+                </>}
               </div>
             </div>
 
+            {calendarView !== "month" && <CalendarAgenda events={events} anchor={agendaAnchor} mode={calendarView} today={localToday()} extras={agendaExtras} onOpen={(event, date) => setEventEditor({ event, date })} onAdd={(date) => setEventEditor({ newOn: date })} onChanged={() => void reloadEvents()} />}
+
+            {calendarView === "month" && <>
             {/* Days Header */}
             <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold tracking-wider text-gray-400 uppercase mb-2">
               <span>Su</span>
@@ -408,6 +433,7 @@ export function DashboardView({
                 const isDaySelected = selectedDay === formattedDate;
                 const dayEvents = monthEvents.get(formattedDate) || [];
                 const hasEvent = dayEvents.length > 0;
+                const holiday = dayEvents.find((item) => item.event.type === "holiday");
 
                 return (
                   <button
@@ -425,7 +451,8 @@ export function DashboardView({
                         }
                       }
                     }}
-                    className={`h-9 rounded-none flex flex-col items-center justify-center relative transition-all ${isDaySelected && !isSelected ? "ring-1 ring-sky-500" : ""} ${
+                    aria-label={holiday ? `${formattedDate}, holiday: ${holiday.event.title}` : undefined}
+                    className={`h-9 rounded-none flex flex-col items-center justify-center relative transition-all ${isDaySelected && !isSelected ? "ring-1 ring-sky-500" : ""} ${holiday && !isSelected ? "bg-pink-500/15" : ""} ${
                       isSelected
                         ? "bg-[#003366] text-white font-bold shadow-xs"
                         : isInRange
@@ -454,6 +481,7 @@ export function DashboardView({
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-none bg-[#C9AB4C]"></span>Meetings</span>
                 <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-violet-500"></span>Events</span>
+                <span className="flex items-center gap-1.5"><span className="w-3 h-2 bg-pink-500/15 border border-pink-500/40"></span>Holiday</span>
                 <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-sky-600"></span>ClickUp due date</span>
                 <span className="flex items-center gap-1.5"><span className="w-3 h-2 bg-sky-500/15 border border-sky-500/30"></span>ClickUp timeline</span>
               </span>
@@ -471,6 +499,7 @@ export function DashboardView({
                 </div>
                 <p className="mb-1.5 text-[10px] font-bold uppercase tracking-widest text-gray-400">Events</p>
                 <CalendarEventList items={selectedDayEvents} onOpen={(event, date) => setEventEditor({ event, date })} onChanged={() => void reloadEvents()} empty="No events on this date." />
+                <button type="button" onClick={() => { setAgendaAnchor(selectedDay); setCalendarView("day"); }} className="mt-1.5 text-[11px] text-[#003366] hover:underline">Open day view</button>
                 <p className="mb-1.5 mt-3 text-[10px] font-bold uppercase tracking-widest text-gray-400">ClickUp</p>
                 {selectedDayMarks.length ? (
                   <ul className="space-y-1.5">
@@ -486,6 +515,7 @@ export function DashboardView({
                 )}
               </div>
             )}
+            </>}
 
             <div className="mt-3 border-t border-gray-100 pt-3">
               <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-[#003366]">Upcoming · next 14 days</p>

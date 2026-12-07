@@ -37,6 +37,14 @@ export const GOVERNANCE_PHASES: Array<{ name: string; deliverables: string[] }> 
 ];
 
 export const GENERAL_TASK_FIELDS = ["task", "owner", "dueDate", "status", "priority", "notes"] as const;
+export const PROCUREMENT_ITEM_FIELDS = ["item", "specs", "quantity", "unit", "estimatedCost", "notes"] as const;
+export const QUOTATION_FIELDS = ["vendor", "amount", "reference", "date", "delivery", "warranty", "chosen", "notes"] as const;
+export const FINDING_FIELDS = ["finding", "control", "risk", "owner", "dueDate", "status", "notes"] as const;
+export const FINDING_RISKS = ["High", "Medium", "Low"];
+export const RAID_FIELDS = ["type", "description", "impact", "owner", "date", "status", "response"] as const;
+export const RAID_TYPES = ["Risk", "Assumption", "Issue", "Decision"];
+export const RAID_STATUSES = ["Open", "Monitoring", "Closed"];
+export const FINDING_STATUSES = ["Open", "In progress", "Closed", "Risk accepted"];
 
 export const PROJECT_TEMPLATES: Array<{ value: BAProjectTemplate; label: string; description: string }> = [
   { value: "general", label: "General", description: "Overview, timeline, updates, tasks and reports" },
@@ -94,7 +102,7 @@ export function createBAProject(name = "New project", template: BAProjectTemplat
   return {
     id: crypto.randomUUID(), name, template, description: "", discoveryNotes: "", requirements: [], sprintBacklog: [], systemDesign: [], endToEndProcess: [], deployments: [],
     phases: blankPhases(BA_PHASES),
-    generalTasks: [],
+    generalTasks: [], procurementItems: [], quotations: [], findings: [], raid: [], meetingIds: [],
     generalPhases: blankPhases(GENERAL_PHASES),
     procurementPhases: blankPhases(PROCUREMENT_PHASES),
     governancePhases: blankPhases(GOVERNANCE_PHASES),
@@ -215,6 +223,11 @@ export function normalizeBAState(value: unknown): BAWorkspaceState {
       discoveryNotes: text(item.discoveryNotes, 100_000), requirements, phases, generalPhases, procurementPhases, governancePhases, documents,
       brief, details, updates,
       generalTasks: records(item.generalTasks, [...GENERAL_TASK_FIELDS]),
+      procurementItems: records(item.procurementItems, [...PROCUREMENT_ITEM_FIELDS]),
+      quotations: records(item.quotations, [...QUOTATION_FIELDS]),
+      findings: records(item.findings, [...FINDING_FIELDS]),
+      raid: records(item.raid, [...RAID_FIELDS]),
+      meetingIds: Array.isArray(item.meetingIds) ? [...new Set(item.meetingIds.filter((id): id is string => typeof id === "string").map((id) => id.slice(0, 120)))].slice(0, 200) : [],
       sprintBacklog: records(item.sprintBacklog, ["taskName", "module", "priority", "status", "estimatedHours", "actualHours", "blockers"]),
       systemDesign: records(item.systemDesign, ["component", "function", "technology", "dataSource", "integrationPoint", "dependencies"]),
       endToEndProcess: records(item.endToEndProcess, ["step", "phase", "userAction", "systemLogic", "output", "tool"]),

@@ -12,7 +12,7 @@ function Harness({ initial, runStructured, view }: { initial: BAProject; runStru
   const [project, setProject] = useState(initial);
   const update = (updater: (current: BAProject) => BAProject) => setProject((current) => updater(current));
   return <>
-    {view === "brief" ? <ProjectBrief project={project} updateProject={update} runStructured={runStructured} /> : <ProjectUpdates project={project} updateProject={update} />}
+    {view === "brief" ? <ProjectBrief project={project} updateProject={update} runStructured={runStructured} /> : <ProjectUpdates project={project} updateProject={update} runStructured={runStructured} />}
     <output data-testid="state">{JSON.stringify(project)}</output>
   </>;
 }
@@ -58,5 +58,26 @@ describe("ProjectUpdates", () => {
     expect(state().updates[0]).toMatchObject({ status: "At risk", done: "2 of 3 quotations in", blockers: "Vendor C not replying" });
     expect(state().brief.status).toBe("At risk");
     expect(screen.getByText("Vendor C not replying")).toBeTruthy();
+  });
+
+  it("drafts an update with Claude into the form; nothing is saved until Add update", async () => {
+    const mock = vi.fn().mockResolvedValue({ status: "At risk", done: "- 2 quotations in", next: "- Chase Vendor C", blockers: "- Vendor C silent" });
+    render(<Harness initial={createBAProject("Laptops", "procurement")} runStructured={mock as unknown as ProjectRunStructured} view="updates" />);
+    fireEvent.click(screen.getByRole("button", { name: /Draft with Claude/ }));
+    await waitFor(() => expect((screen.getByLabelText("Done") as HTMLTextAreaElement).value).toBe("- 2 quotations in"));
+    expect(mock.mock.calls[0][2]).toEqual({ model: "sonnet", feature: "IT Projects status update" });
+    expect((screen.getByLabelText("Update status") as HTMLSelectElement).value).toBe("At risk");
+    expect(state().updates).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: /Add update/ }));
+    expect(state().updates[0]).toMatchObject({ status: "At risk", blockers: "- Vendor C silent" });
+  });
+});
+
+describe("Add context label", () => {
+  it("says Add context once the project has a brief", () => {
+    const project = createBAProject("Laptops", "procurement");
+    project.brief = { ...project.brief, objective: "40 laptops" };
+    render(<Harness initial={project} runStructured={vi.fn() as unknown as ProjectRunStructured} view="brief" />);
+    expect(screen.getByRole("button", { name: /Add context/ })).toBeTruthy();
   });
 });

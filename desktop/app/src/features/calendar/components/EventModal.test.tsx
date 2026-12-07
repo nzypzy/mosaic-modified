@@ -49,3 +49,34 @@ describe("EventModal", () => {
     expect(body.data.exdates).toEqual(["2026-12-09"]);
   });
 });
+
+describe("EventModal plain-words repeat", () => {
+  it("fills the repeat from plain words and moves the start to the first match", async () => {
+    const { EventModal } = await import("./EventModal");
+    const { render, screen, fireEvent, cleanup } = await import("@testing-library/react");
+    render(<EventModal draft={{ title: "IT steering", date: "2026-12-01" }} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Repeat in plain words"), { target: { value: "every 2nd Tuesday until 2027-06-30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect((screen.getByLabelText("Repeats") as HTMLSelectElement).value).toBe("MONTHLY");
+    expect(screen.getByText(/Start moved to 2026-12-08/)).toBeTruthy();
+    expect(screen.getByText(/Monthly on the second Tue/)).toBeTruthy();
+    expect((screen.getByLabelText("End date") as HTMLInputElement).value).toBe("2027-06-30");
+    fireEvent.change(screen.getByLabelText("Repeat in plain words"), { target: { value: "now and then" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(screen.getByText(/Not understood/)).toBeTruthy();
+    cleanup();
+  });
+});
+
+describe("EventModal holiday", () => {
+  it("offers Holiday as a type and makes it all day", async () => {
+    const { EventModal } = await import("./EventModal");
+    const { render, screen, fireEvent, cleanup } = await import("@testing-library/react");
+    render(<EventModal draft={{ title: "Rizal Day", date: "2026-12-30", allDay: false, startTime: "09:00" }} onClose={() => {}} onSaved={() => {}} />);
+    expect((screen.getByLabelText("Start") as HTMLInputElement).value).toBe("09:00");
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "holiday" } });
+    expect((screen.getByLabelText("Type") as HTMLSelectElement).value).toBe("holiday");
+    expect(screen.queryByLabelText("Start")).toBeNull();
+    cleanup();
+  });
+});

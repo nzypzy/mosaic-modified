@@ -10,7 +10,6 @@ import { ReminderSettings } from "@/features/settings/components/ReminderSetting
 type WorkspaceSettings = {
   directory: string;
   supabaseConfigured: boolean;
-  apiKeys: Record<string, boolean>;
   groqTranscriptionKeyCount: number;
   codexWorkspaceDirectory: string | null;
   sync: { status: string; uploaded: number; downloaded: number; deleted: number; syncedAt: string | null; error: string | null };
@@ -20,9 +19,7 @@ type DesktopBridge = {
   getWorkspaceSettings: () => Promise<WorkspaceSettings>;
   chooseWorkspaceFolder: () => Promise<{ directory: string } | null>;
   openWorkspaceFolder: () => Promise<string>;
-  openCredentialManager: () => Promise<boolean>;
   saveSupabaseConfig: (config: { url: string; secretKey: string }) => Promise<{ configured: boolean }>;
-  saveApiKey: (provider: string, key: string) => Promise<WorkspaceSettings>;
   importGroqTranscriptionKeys: () => Promise<{ importedCount: number } | null>;
   syncWorkspaceNow: () => Promise<WorkspaceSettings["sync"]>;
   getCodexStatus: () => Promise<{ available: boolean; connected: boolean; email?: string | null; workspaceDirectory?: string | null; error?: string }>;
@@ -34,19 +31,12 @@ function bridge() {
   return (window as Window & { mosaicDesktop?: DesktopBridge }).mosaicDesktop;
 }
 
-const providers = [
-  { id: "deepseek", label: "DeepSeek" },
-  { id: "openai", label: "OpenAI" },
-  { id: "openrouter", label: "OpenRouter" },
-  { id: "gemini", label: "Gemini" },
-];
 
 export function SettingsPage() {
   const [settings, setSettings] = useState<WorkspaceSettings | null>(null);
   const [codex, setCodex] = useState<{ available: boolean; connected: boolean; email?: string | null; workspaceDirectory?: string | null; error?: string } | null>(null);
   const [supabaseUrl, setSupabaseUrl] = useState("");
   const [supabaseKey, setSupabaseKey] = useState("");
-  const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -137,16 +127,6 @@ export function SettingsPage() {
       <ReminderSettings />
 
       <ClickUpSettings />
-
-      <section className="border border-vscode-border bg-vscode-panel p-5">
-        <h2 className="text-sm font-semibold">AI providers</h2>
-        <p className="mt-1 text-xs text-vscode-muted">Keys are encrypted by Windows and sent only to their named app provider. Ask Echo and the AI features use your Claude sign-in instead (see Claude above).</p>
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          {providers.map((provider) => <label key={provider.id} className="text-xs text-vscode-muted">{provider.label} {settings?.apiKeys?.[provider.id] ? <span className="text-green-400">· configured</span> : <span>· not configured</span>}<input type="password" value={apiKeys[provider.id] || ""} onChange={(event) => setApiKeys((current) => ({ ...current, [provider.id]: event.target.value }))} placeholder="Enter a new key" autoComplete="new-password" className="mt-1 w-full border border-vscode-border bg-vscode-input px-3 py-2 text-sm text-vscode-text outline-none focus:border-vscode-accent" /></label>)}
-        </div>
-        <div className="mt-3 flex flex-wrap gap-2">{providers.map((provider) => <button key={provider.id} type="button" disabled={Boolean(busy) || !apiKeys[provider.id]} onClick={() => void run(provider.id, async () => { const result = await bridge()?.saveApiKey(provider.id, apiKeys[provider.id]); setSettings(result || null); setApiKeys((current) => ({ ...current, [provider.id]: "" })); setMessage(`${provider.label} key saved.`); })} className="border border-vscode-border px-3 py-2 text-xs hover:bg-vscode-hover disabled:opacity-50">Save {provider.label}</button>)}</div>
-        <button type="button" onClick={() => void bridge()?.openCredentialManager()} className="mt-4 inline-flex items-center gap-2 text-xs text-vscode-muted hover:text-vscode-text"><ExternalLink size={13} /> Open Windows Credential Manager</button>
-      </section>
 
       <section className="border border-vscode-border bg-vscode-panel p-5">
         <h2 className="text-sm font-semibold">Ask Echo workspace</h2>
