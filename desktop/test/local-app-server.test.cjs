@@ -10,11 +10,15 @@ const electronPath = require("electron");
 
 test("staged desktop app serves locally through Electron runtime and stops on quit", async () => {
   const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mosaic-desktop-test-"));
-  const localApp = await startLocalAppServer({ appPath: localAppPath, runtimePath: electronPath, dataDirectory });
+  const accessToken = "t".repeat(64);
+  const localApp = await startLocalAppServer({ appPath: localAppPath, runtimePath: electronPath, dataDirectory, accessToken });
+  const withToken = { headers: { "x-mosaic-local-token": accessToken } };
 
   try {
     assert.equal(new URL(localApp.url).hostname, "127.0.0.1");
-    const sessionResponse = await fetch(new URL("/api/auth/me", localApp.url));
+    // The local API only answers requests carrying the per-launch secret (app/src/proxy.ts).
+    assert.equal((await fetch(new URL("/api/auth/me", localApp.url))).status, 401);
+    const sessionResponse = await fetch(new URL("/api/auth/me", localApp.url), withToken);
     assert.equal(sessionResponse.status, 200);
     assert.deepEqual(await sessionResponse.json(), {
       authenticated: true,
@@ -22,9 +26,9 @@ test("staged desktop app serves locally through Electron runtime and stops on qu
       user: { id: "mosaic-local", username: "Local User", email: "", initials: "LU", workspaceName: "This device" },
     });
 
-    const settingsResponse = await fetch(new URL("/api/local/settings?key=runtime-test", localApp.url));
-    assert.equal(settingsResponse.status, 200);
-    assert.deepEqual(await settingsResponse.json(), { value: null });
+    const recordsResponse = await fetch(new URL("/api/local/records?feature=events", localApp.url), withToken);
+    assert.equal(recordsResponse.status, 200);
+    assert.deepEqual(await recordsResponse.json(), { records: [] });
 
     const pageResponse = await fetch(localApp.url);
     assert.equal(pageResponse.status, 200);
